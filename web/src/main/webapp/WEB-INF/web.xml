@@ -8,6 +8,15 @@
         <listener-class>sumdu.edu.ua.config.AppInit</listener-class>
     </listener>
 
+    <filter>
+        <filter-name>errors</filter-name>
+        <filter-class>sumdu.edu.ua.web.error.ErrorFilter</filter-class>
+    </filter>
+    <filter-mapping>
+        <filter-name>errors</filter-name>
+        <url-pattern>/*</url-pattern>
+    </filter-mapping>
+
     <welcome-file-list>
         <welcome-file>index.html</welcome-file>
     </welcome-file-list>
