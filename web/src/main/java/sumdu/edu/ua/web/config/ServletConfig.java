@@ -8,7 +8,6 @@ import org.springframework.context.annotation.Configuration;
 import sumdu.edu.ua.core.service.CatalogService;
 import sumdu.edu.ua.core.service.CommentService;
 import sumdu.edu.ua.web.error.ErrorFilter;
-import sumdu.edu.ua.web.http.BooksApiServlet;
 import sumdu.edu.ua.web.http.BooksServlet;
 import sumdu.edu.ua.web.http.CommentsServlet;
 import sumdu.edu.ua.web.service.BookDetailsService;
@@ -19,12 +18,6 @@ public class ServletConfig {
     public ServletRegistrationBean<BooksServlet> booksServlet(CatalogService catalog, BookDetailsService details,
                                                               @Value("${app.catalog.page-size:5}") int pageSize) {
         return new ServletRegistrationBean<>(new BooksServlet(catalog, details, pageSize), "/books/*");
-    }
-
-    @Bean
-    public ServletRegistrationBean<BooksApiServlet> booksApiServlet(CatalogService catalog, CommentService comments,
-                                                                    BookDetailsService details) {
-        return new ServletRegistrationBean<>(new BooksApiServlet(catalog, comments, details), "/api/books/*");
     }
 
     @Bean
