@@ -1,0 +1,60 @@
+package sumdu.edu.ua.web.controller;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import sumdu.edu.ua.core.domain.Comment;
+import sumdu.edu.ua.core.exception.ValidationException;
+import sumdu.edu.ua.core.service.CommentService;
+import sumdu.edu.ua.web.dto.NewCommentRequest;
+
+@Controller
+@RequestMapping("/comments")
+public class CommentsController {
+    private static final Logger log = LoggerFactory.getLogger(CommentsController.class);
+
+    private final CommentService comments;
+
+    public CommentsController(CommentService comments) {
+        this.comments = comments;
+    }
+
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    @ResponseStatus(HttpStatus.CREATED)
+    public Comment addJson(@RequestBody NewCommentRequest body) {
+        if (body.bookId() == null) {
+            throw new ValidationException("bookId is required");
+        }
+        return add(body.bookId(), body.author(), body.text());
+    }
+
+    @PostMapping(params = "_method=delete")
+    public String deleteFromForm(@RequestParam long bookId, @RequestParam long commentId) {
+        Comment c = comments.delete(bookId, commentId);
+        log.info("Comment deleted id={} bookId={} author='{}'", c.id(), bookId, c.author());
+        return "redirect:/books/" + bookId;
+    }
+
+    @PostMapping
+    public String addFromForm(@RequestParam long bookId,
+                              @RequestParam(required = false) String author,
+                              @RequestParam(required = false) String text) {
+        add(bookId, author, text);
+        return "redirect:/books/" + bookId;
+    }
+
+    private Comment add(long bookId, String author, String text) {
+        Comment c = comments.add(bookId, author, text);
+        log.info("Comment created id={} bookId={} author='{}' length={}", c.id(), bookId, c.author(), c.text().length());
+        return c;
+    }
+}
