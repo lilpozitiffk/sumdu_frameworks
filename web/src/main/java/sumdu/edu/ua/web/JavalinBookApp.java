@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import sumdu.edu.ua.config.Beans;
 import sumdu.edu.ua.core.service.CatalogService;
 import sumdu.edu.ua.core.service.CommentService;
+import sumdu.edu.ua.web.error.ErrorHandlers;
 import sumdu.edu.ua.web.http.BooksController;
 import sumdu.edu.ua.web.http.CommentsController;
 
@@ -38,6 +39,10 @@ public final class JavalinBookApp {
             config.showJavalinBanner = false;
         });
 
+        app.before(ctx -> log.info("{} {}", ctx.method(), ctx.path()));
+        app.after(ctx -> log.info("{} {} -> {}", ctx.method(), ctx.path(), ctx.statusCode()));
+
+        ErrorHandlers.register(app);
         new BooksController(catalog, comments).registerRoutes(app);
         new CommentsController(comments).registerRoutes(app);
         return app;
