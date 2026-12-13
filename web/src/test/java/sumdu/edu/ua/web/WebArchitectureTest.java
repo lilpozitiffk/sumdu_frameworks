@@ -48,4 +48,11 @@ class WebArchitectureTest {
                 .should().resideInAPackage("..web..")
                 .check(classes);
     }
+
+    @Test
+    void coreIsFreeOfSpring() {
+        noClasses().that().resideInAPackage("..core..")
+                .should().dependOnClassesThat().resideInAPackage("org.springframework..")
+                .check(classes);
+    }
 }
