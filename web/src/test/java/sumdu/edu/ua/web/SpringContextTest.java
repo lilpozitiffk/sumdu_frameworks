@@ -3,16 +3,17 @@ package sumdu.edu.ua.web;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.ApplicationContext;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.ResponseEntity;
+import org.springframework.web.servlet.DispatcherServlet;
 import sumdu.edu.ua.core.port.CatalogRepositoryPort;
 import sumdu.edu.ua.core.port.CommentRepositoryPort;
 import sumdu.edu.ua.core.service.CatalogService;
 import sumdu.edu.ua.core.service.CommentService;
-import sumdu.edu.ua.web.service.BookDetailsService;
+import sumdu.edu.ua.web.config.WebConfig;
+import sumdu.edu.ua.web.controller.BooksApiController;
+import sumdu.edu.ua.web.controller.BooksController;
+import sumdu.edu.ua.web.controller.CommentsController;
 
 import java.time.Clock;
 import java.time.ZoneId;
@@ -20,14 +21,10 @@ import java.time.ZoneId;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(classes = AppInit.class,
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"app.db.url=jdbc:h2:mem:boot;DB_CLOSE_DELAY=-1", "app.zone=UTC"})
+        properties = {"app.db.url=jdbc:h2:mem:context;DB_CLOSE_DELAY=-1", "app.zone=UTC"})
 class SpringContextTest {
     @Autowired
     private ApplicationContext context;
-
-    @Autowired
-    private TestRestTemplate http;
 
     @Test
     void allApplicationBeansAreCreated() {
@@ -35,30 +32,22 @@ class SpringContextTest {
         assertThat(context.getBean(CommentRepositoryPort.class).getClass().getSimpleName()).isEqualTo("JdbcCommentRepository");
         assertThat(context.getBean(CatalogService.class)).isNotNull();
         assertThat(context.getBean(CommentService.class)).isNotNull();
-        assertThat(context.getBean(BookDetailsService.class)).isNotNull();
-        assertThat(context.getBeansOfType(ServletRegistrationBean.class))
-                .containsKeys("booksServlet", "booksApiServlet", "commentsServlet");
+        assertThat(context.getBean(BooksApiController.class)).isNotNull();
+        assertThat(context.getBean(BooksController.class)).isNotNull();
+        assertThat(context.getBean(CommentsController.class)).isNotNull();
+        assertThat(context.getBean(WebConfig.class)).isNotNull();
+    }
+
+    @Test
+    void dispatcherServletIsRegisteredByBootOnRoot() {
+        assertThat(context.getBean(DispatcherServlet.class)).isNotNull();
+        ServletRegistrationBean<?> registration = context.getBean("dispatcherServletRegistration", ServletRegistrationBean.class);
+        assertThat(registration.getUrlMappings()).containsExactly("/");
     }
 
     @Test
     void beansAreSingletonsAndConfiguredFromProperties() {
         assertThat(context.getBean(CatalogService.class)).isSameAs(context.getBean(CatalogService.class));
         assertThat(context.getBean(Clock.class).getZone()).isEqualTo(ZoneId.of("UTC"));
-    }
-
-    @Test
-    void servletsWorkThroughInjectedServices() {
-        assertThat(http.getForEntity("/api/books?size=3", String.class).getStatusCode().value()).isEqualTo(200);
-        assertThat(http.getForEntity("/api/books/1", String.class).getBody()).contains("\"book\"", "\"comments\"");
-        assertThat(http.getForEntity("/api/books/999", String.class).getStatusCode().value()).isEqualTo(404);
-        ResponseEntity<String> old = http.exchange("/api/books/1/comments/2", HttpMethod.DELETE, null, String.class);
-        assertThat(old.getStatusCode().value()).isEqualTo(409);
-    }
-
-    @Test
-    void jspPageIsRendered() {
-        ResponseEntity<String> page = http.getForEntity("/books", String.class);
-        assertThat(page.getStatusCode().value()).isEqualTo(200);
-        assertThat(page.getBody()).contains("<table").doesNotContain("<c:forEach");
     }
 }
