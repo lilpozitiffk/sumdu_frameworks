@@ -1,36 +1,36 @@
-# Лабораторна робота 5. Spring MVC: контролери замість сервлетів
+# Лабораторна робота 6. Шаблонізація у Spring MVC з Thymeleaf
 
-Каталог книг із лабораторної 4 (Spring Boot), у якому сервлети `BooksServlet`, `BooksApiServlet`,
-`CommentsServlet` замінено контролерами Spring MVC. Модулі `core`, `persistence`, `web` збережено,
-усі запити проходять через `DispatcherServlet`.
+Каталог книг із лабораторної 5 (Spring MVC), у якому JSP-сторінки замінено шаблонами Thymeleaf.
+Модулі `core` і `persistence` не змінювалися: бізнес-логіка й доступ до даних ті самі, усі зміни в `web`.
 
 ## Середовище
 
 - JDK 21 (перевірено на Temurin 21.0.13)
 - Maven 3.9+
-- Spring Boot 3.3.4 (Spring Framework 6.1, Spring MVC), вбудований Tomcat 10.1, JSP + JSTL 3.0
-- H2 2.2.224, Jackson (від Spring Boot)
-- JUnit 5, AssertJ, spring-boot-starter-test, ArchUnit 1.3.0
+- Spring Boot 3.3.4 (Spring Framework 6.1), вбудований Tomcat 10.1
+- Thymeleaf 3.1 (`spring-boot-starter-thymeleaf`), H2 2.2.224
+- JUnit 5, AssertJ, MockMvc, ArchUnit 1.3.0
 
 ## Структура
 
 ```
-core/          domain, port, service (тепер також перевірка ідентифікаторів), exception
-persistence/   @Repository JdbcBookRepository, JdbcCommentRepository; @Component DbInitializer
-web/
-  sumdu.edu.ua.web.AppInit                      @SpringBootApplication, main()
-  sumdu.edu.ua.config                           CoreConfig, AppProperties, StartupReport (з ЛР4)
-  sumdu.edu.ua.web.config.WebConfig             @Configuration @EnableWebMvc, WebMvcConfigurer
-  sumdu.edu.ua.web.controller.BooksApiController   @RestController /api/books
-  sumdu.edu.ua.web.controller.BooksController      @Controller /books (JSON або JSP)
-  sumdu.edu.ua.web.controller.CommentsController   @Controller /comments
-  sumdu.edu.ua.web.error.ApiExceptionHandler    @RestControllerAdvice: винятки → HTTP-статус + JSON
-  sumdu.edu.ua.web.dto                          BookForm, CommentForm, NewCommentRequest
-  sumdu.edu.ua.web.service.BookDetailsService   книга + сторінка відгуків
+web/src/main/java/sumdu/edu/ua/web/
+  config/WebConfig                 "/" → redirect:/books
+  config/LanguageConfig            CookieLocaleResolver, LocaleChangeInterceptor (?lang=)
+  controller/BooksController       /books, /books/{id}, /books/add (HTML або JSON)
+  controller/CommentsController    /comments (форми зі сторінки книги та JSON)
+  controller/GlobalModelAdvice     currentUrl для перемикача мов
+  dto/AddBookForm                  об'єкт форми з геттерами й сеттерами
+web/src/main/resources/
+  application.properties           spring.thymeleaf.*, spring.messages.*
+  messages.properties              українська (мова за замовчуванням)
+  messages_en.properties           англійська
+  static/style.css
+  templates/books.html             список книг, пошук, сортування, сторінки
+  templates/book-form.html         форма нової книги
+  templates/book.html              книга з відгуками
+  templates/fragments/header.html  фрагменти head, header, footer
 ```
-
-Залежності: `web → core`, `persistence → core`. Контролери працюють лише із сервісами `core`;
-репозиторії `persistence` потрапляють у сервіси через контейнер Spring.
 
 ## Запуск
 
@@ -39,132 +39,79 @@ mvn clean install
 mvn -pl web spring-boot:run
 ```
 
-або `java -jar web/target/web.war`. Адреса: http://localhost:8080/books
+або `java -jar web/target/web.war`. Адреси: http://localhost:8080/books, http://localhost:8080/books/add
 
-## Роль DispatcherServlet
+## Thymeleaf і його роль у Spring MVC
 
-`DispatcherServlet` – єдиний сервлет застосунку (front controller). Spring Boot реєструє його
-автоматично на шлях `/` (`DispatcherServletAutoConfiguration`), це перевіряє тест
-`SpringContextTest.dispatcherServletIsRegisteredByBootOnRoot`.
+Thymeleaf — серверний шаблонізатор. Контролер повертає ім'я представлення (`"books"`), `ThymeleafViewResolver`
+знаходить файл `templates/books.html`, підставляє дані з `Model` і віддає браузеру готовий HTML.
+Шаблон — звичайний HTML з атрибутами `th:*`, тому відкривається в браузері й без сервера.
 
-Шлях запиту:
+| Вираз | Значення | Приклад |
+|---|---|---|
+| `${...}` | дані моделі | `th:text="${b.title}"` |
+| `*{...}` | поле об'єкта з `th:object` | `th:field="*{title}"` |
+| `#{...}` | текст з `messages*.properties` | `th:text="#{books.title}"` |
+| `@{...}` | посилання з кодуванням параметрів | `@{/books/{id}(id=${b.id})}` |
+| `~{...}` | фрагмент іншого шаблону | `th:replace="~{fragments/header :: header}"` |
 
-1. Tomcat передає запит у `DispatcherServlet`.
-2. `HandlerMapping` (`RequestMappingHandlerMapping`) шукає метод контролера за шляхом, HTTP-методом
-   і умовами `produces`/`consumes`/`params`.
-3. `HandlerAdapter` готує аргументи: `@PathVariable`, `@RequestParam` (з перетворенням типу),
-   `@RequestBody` (JSON → об'єкт через `HttpMessageConverter`/Jackson), `Model`.
-4. Метод контролера викликає сервіс `core`, сервіс – репозиторій `persistence`.
-5. Результат:
-   - `@ResponseBody`/`@RestController` → об'єкт серіалізується в JSON;
-   - рядок `"books"` → `ViewResolver` з `WebConfig` знаходить `/WEB-INF/views/books.jsp`;
-   - `"redirect:/books/1"` → відповідь 302.
-6. Виняток будь-де на цьому шляху перехоплює `ApiExceptionHandler` і повертає статус та JSON.
+## Шаблони
 
-## Сервлети та Spring MVC
+- **books.html** — `th:each` по `books.items`, пошук і сортування (`th:selected`), сторінки (`@{/books(q=...,page=...)}`).
+  Якщо список порожній, `th:if` показує «Немає книг», а таблицю ховає `th:unless`.
+- **book-form.html** — форма з `th:object="${bookForm}"`, поля `th:field="*{title}"`, помилки `th:errors`.
+  Після помилки форма показується знову з введеними значеннями; після збереження — redirect на `/books`.
+- **book.html** — книга і відгуки, додавання й видалення відгуку; повідомлення про помилку з flash-атрибута.
+- **fragments/header.html** — `head(title)` з параметром, шапка з навігацією та перемикачем UA | EN, підвал.
 
-| Було (сервлет, ЛР4) | Стало (Spring MVC, ЛР5) |
+## Form binding
+
+`@ModelAttribute("bookForm") AddBookForm form` збирає об'єкт з полів запиту. Якщо в поле «Рік» ввести текст,
+Spring сам записує помилку `typeMismatch` у `BindingResult`; порожні поля та рік поза межами перевіряє контролер
+(`rejectValue("title", "error.required")`). Тексти помилок беруться з `messages*.properties` мовою запиту.
+
+`AddBookForm` — клас із геттерами й сеттерами, а не record: `th:field` читає властивості через `getTitle()`.
+
+## Мультимовність
+
+- `messages.properties` (uk) і `messages_en.properties`, кодування UTF-8 (`spring.messages.encoding`).
+- `CookieLocaleResolver`: мова з cookie `lang`; якщо cookie немає — із заголовка `Accept-Language`;
+  якщо й заголовка немає — українська.
+- `LocaleChangeInterceptor`: `?lang=en` перемикає мову й записує cookie на 30 днів.
+- Для мови без власного файлу (наприклад `ru`) береться `messages.properties`
+  (`spring.messages.fallback-to-system-locale=false`).
+
+Перевірка:
+
+```
+curl -H "Accept: text/html" -H "Accept-Language: en" http://localhost:8080/books
+```
+
+## Що змінилося порівняно з ЛР5
+
+| ЛР5 | ЛР6 |
 |---|---|
-| `class BooksApiServlet extends HttpServlet` | `@RestController @RequestMapping("/api/books")` |
-| `doGet` + розбір `req.getPathInfo()` | `@GetMapping("/{id}")` + `@PathVariable long id` |
-| `Integer.parseInt(req.getParameter("size"))` | `@RequestParam(defaultValue = "10") int size` |
-| `Json.read(req, BookForm.class)` | `@RequestBody BookForm form` |
-| `Json.write(resp, 201, book)` + `setHeader("Location")` | `ResponseEntity.created(uri).body(book)` |
-| `req.setAttribute` + `getRequestDispatcher(...).forward` | `Model.addAttribute` + `return "books"` |
-| `resp.sendRedirect(...)` | `return "redirect:/books/" + id` |
-| `ErrorFilter` з `try/catch` навколо ланцюга | `@RestControllerAdvice` + `@ExceptionHandler` |
-| `ServletRegistrationBean` на кожен сервлет | один `DispatcherServlet`, маршрути в анотаціях |
+| `tomcat-embed-jasper`, JSTL | `spring-boot-starter-thymeleaf` |
+| `WEB-INF/views/*.jsp` | `resources/templates/*.html` |
+| `<c:forEach>`, `<c:if>`, `<c:out>` | `th:each`, `th:if`/`th:unless`, `th:text` |
+| `WebConfig` з `@EnableWebMvc` і `registry.jsp(...)` | `@EnableWebMvc` прибрано, MVC налаштовує Spring Boot |
+| `index.html` | `"/"` → `redirect:/books` |
+| помилка форми відгуку — JSON 400/409 | повідомлення на сторінці книги |
+| лише українська | українська та англійська |
 
-## Конфігурація MVC
+`@EnableWebMvc` прибрано, бо з ним Spring сам створює бін `localeResolver` (`AcceptHeaderLocaleResolver`),
+і `CookieLocaleResolver` з `LanguageConfig` не може його замінити: застосунок не стартує.
 
-```java
-@Configuration
-@EnableWebMvc
-public class WebConfig implements WebMvcConfigurer {
-    public void configureViewResolvers(ViewResolverRegistry registry) {
-        registry.jsp("/WEB-INF/views/", ".jsp");
-    }
-    public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        registry.addResourceHandler("/**").addResourceLocations("/");
-    }
-    public void addViewControllers(ViewControllerRegistry registry) {
-        registry.addViewController("/").setViewName("forward:/index.html");
-    }
-    public void extendMessageConverters(List<HttpMessageConverter<?>> converters) { ... }
-}
-```
+## Thymeleaf і JSP
 
-`@EnableWebMvc` вмикає базову конфігурацію Spring MVC і вимикає автоконфігурацію MVC від Spring Boot.
-Тому статичні файли, стартова сторінка, JSP-резолвер і `ObjectMapper` для JSON налаштовані тут явно.
-
-## Ендпоїнти
-
-Вимоги завдання (п. 6):
-
-| Метод | Шлях | Результат |
+| | JSP | Thymeleaf |
 |---|---|---|
-| GET | `/books?q=&page=&size=&sort=` | 200, список книг у JSON |
-| GET | `/books/{id}?page=` | 200, книга з відгуками в JSON |
-| POST | `/comments`, тіло JSON `{"bookId":1,"author":"...","text":"..."}` | 201, створений відгук |
-
-Той самий `/books` у браузері (заголовок `Accept: text/html`) повертає JSP-сторінку: контролер має два
-методи з `produces = application/json` і `produces = text/html`. HTML-форми:
-
-| Метод | Шлях | Опис |
-|---|---|---|
-| POST | `/comments` (форма) | додати відгук, 302 на `/books/{bookId}` |
-| POST | `/comments` з `_method=delete` | видалити відгук (`bookId`, `commentId`), 302 |
-
-REST API (`BooksApiController`):
-
-| Метод | Шлях | Відповідь |
-|---|---|---|
-| GET | `/api/books?q=&page=&size=&sort=` | 200, сторінка книг |
-| POST | `/api/books` | 201 + `Location`, створена книга |
-| GET | `/api/books/{id}` | 200, книга та перша сторінка відгуків |
-| GET | `/api/books/{id}/comments?author=&since=&page=&size=` | 200, відгуки |
-| POST | `/api/books/{id}/comments` | 201, створений відгук |
-| DELETE | `/api/books/{id}/comments/{commentId}` | 204; 409, якщо відгуку більше 24 годин |
-
-## Обробка помилок
-
-Усі помилки мають однаковий JSON:
-
-```json
-{"status":400,"error":"Bad Request","message":"id has invalid value: abc","path":"/books/abc","timestamp":"2026-12-13T16:39:03.799Z"}
-```
-
-| Код | Звідки |
-|---|---|
-| 400 | `ValidationException` з core (порожні поля, id ≤ 0, невідоме сортування), `abc` замість числа, відсутній параметр, битий JSON |
-| 404 | `NotFoundException` (немає книги або відгуку), невідомий шлях |
-| 405 | метод не підтримується (`PUT /api/books/1`) |
-| 409 | `BusinessRuleException`: відгук старший за 24 години |
-| 415 | тіло не JSON там, де очікується JSON |
-| 500 | будь-що інше; деталі лише в лозі |
-
-## Приклади (curl)
-
-```
-curl -i http://localhost:8080/books
-curl -i http://localhost:8080/books/1
-curl -i -X POST -H "Content-Type: application/json" -d "{\"bookId\":1,\"author\":\"Dima\",\"text\":\"Nice\"}" http://localhost:8080/comments
-curl -i http://localhost:8080/books/abc
-curl -i -X DELETE http://localhost:8080/api/books/1/comments/2
-curl -i -X PUT http://localhost:8080/api/books/1
-```
-
-У Windows `cmd` лапки всередині JSON екрануються як `\"`, у PowerShell зручніше `curl.exe` або Postman.
-
-## CRUD через сервіси
-
-| Дія | Контролер | Сервіс core | Репозиторій persistence |
-|---|---|---|---|
-| список книг | `BooksController.listJson` | `CatalogService.search` | `JdbcBookRepository.search` |
-| книга з відгуками | `BooksController.bookJson` | `BookDetailsService` → `CatalogService.get`, `CommentService.list` | `findById`, `JdbcCommentRepository.list` |
-| нова книга | `BooksApiController.add` | `CatalogService.add` | `JdbcBookRepository.add` |
-| новий відгук | `CommentsController.addJson` | `CommentService.add` | `JdbcCommentRepository.add` |
-| видалення відгуку | `BooksApiController.deleteComment` | `CommentService.delete` | `JdbcCommentRepository.delete` |
+| Де працює | компілюється в сервлет, потрібен Jasper | бібліотека, будь-який контейнер і навіть без нього |
+| Шаблон | не відкривається без сервера | звичайний HTML, видно в браузері |
+| Екранування | треба `c:out` | `th:text` екранує завжди |
+| Форми | `form:form` зі Spring taglib | `th:object`, `th:field`, `th:errors` |
+| i18n | `fmt:message` | `#{key}` |
+| Spring Boot | обмежена підтримка, лише WAR | рекомендований, автоконфігурація |
 
 ## Тести
 
@@ -172,11 +119,21 @@ curl -i -X PUT http://localhost:8080/api/books/1
 mvn test
 ```
 
-28 тестів:
+41 тест:
 
-- core 11: правило 24 годин, валідація полів і ідентифікаторів, ArchUnit
-- persistence 5: JDBC-репозиторії на H2, ArchUnit
-- web 12:
-  - `SpringContextTest`: усі біни створено, `DispatcherServlet` зареєстровано на `/`, налаштування з properties
-  - `MvcEndpointsTest` (справжній Tomcat на випадковому порту): `/books` у JSON і JSP, `/books/{id}`, `POST /comments` (JSON і форма), статуси 400/404/405/409, статичні файли
-  - `WebArchitectureTest`: web не залежить від persistence, контролери лише в `web.controller`, власних сервлетів немає, core без Spring
+- core 11, persistence 5 — без змін з ЛР5
+- web 25:
+  - `ThymeleafPagesTest` (MockMvc, 12): `/books` українською за замовчуванням, `Accept-Language: en`,
+    `ru` → українська, `?lang=en` ставить cookie і cookie важливіший за заголовок, посилання мов зберігають
+    параметри, «Немає книг», порожня форма, помилки форми з введеними значеннями, додавання книги,
+    фрагменти на сторінці книги, повідомлення «відгук старший за 24 години»
+  - `MvcEndpointsTest` (5): JSON-маршрути й статуси з ЛР5 не змінилися, `/books` у браузері — HTML Thymeleaf
+  - `SpringContextTest` (4): біни, `DispatcherServlet`, `CookieLocaleResolver`
+  - `WebArchitectureTest` (4): web не залежить від persistence, контролери в `web.controller`, власних сервлетів немає
+
+## Висновки
+
+Thymeleaf замінив JSP без змін у `core` і `persistence`: контролери так само кладуть дані в `Model`,
+змінилися лише шаблони й залежності. Form binding через `th:object`/`th:field` зберігає введені дані
+й показує помилки біля полів без ручного коду. Мультимовність тримається на трьох частинах:
+файли `messages*.properties`, `LocaleResolver`, що визначає мову, і `LocaleChangeInterceptor` для `?lang=`.
