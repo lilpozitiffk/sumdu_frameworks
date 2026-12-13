@@ -6,6 +6,7 @@ import sumdu.edu.ua.core.domain.Book;
 import sumdu.edu.ua.core.domain.Comment;
 import sumdu.edu.ua.core.domain.Page;
 import sumdu.edu.ua.core.domain.PageRequest;
+import sumdu.edu.ua.core.domain.UserComment;
 import sumdu.edu.ua.core.exception.BusinessRuleException;
 import sumdu.edu.ua.core.exception.NotFoundException;
 import sumdu.edu.ua.core.exception.ValidationException;
@@ -70,6 +71,11 @@ class CommentServiceTest {
             @Override
             public boolean delete(long bookId, long commentId) {
                 return stored.removeIf(c -> c.id() == commentId && c.bookId() == bookId);
+            }
+
+            @Override
+            public List<UserComment> findByUser(long userId) {
+                return List.of();
             }
         };
         service = new CommentService(comments, books, Clock.fixed(NOW, ZoneOffset.UTC));

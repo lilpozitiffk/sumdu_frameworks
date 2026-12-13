@@ -15,7 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 
 @SpringBootTest(classes = AppInit.class, properties = {
-        "app.db.url=jdbc:h2:mem:mailfail;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:mailfail;DB_CLOSE_DELAY=-1",
         "spring.mail.host=localhost",
         "spring.mail.port=1",
         "spring.mail.username=lab",

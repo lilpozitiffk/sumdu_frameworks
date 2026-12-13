@@ -26,7 +26,7 @@ import java.time.ZoneId;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(classes = AppInit.class,
-        properties = {"app.db.url=jdbc:h2:mem:context;DB_CLOSE_DELAY=-1", "app.zone=UTC"})
+        properties = {"spring.datasource.url=jdbc:h2:mem:context;DB_CLOSE_DELAY=-1", "app.zone=UTC"})
 class SpringContextTest {
     @Autowired
     private ApplicationContext context;

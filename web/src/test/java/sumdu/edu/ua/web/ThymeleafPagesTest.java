@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
-@SpringBootTest(classes = AppInit.class, properties = "app.db.url=jdbc:h2:mem:pages;DB_CLOSE_DELAY=-1")
+@SpringBootTest(classes = AppInit.class, properties = "spring.datasource.url=jdbc:h2:mem:pages;DB_CLOSE_DELAY=-1")
 @AutoConfigureMockMvc
 class ThymeleafPagesTest {
     @Autowired

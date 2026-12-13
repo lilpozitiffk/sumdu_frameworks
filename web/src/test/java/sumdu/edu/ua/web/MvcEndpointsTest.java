@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(classes = AppInit.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "app.db.url=jdbc:h2:mem:mvc;DB_CLOSE_DELAY=-1")
+        properties = "spring.datasource.url=jdbc:h2:mem:mvc;DB_CLOSE_DELAY=-1")
 class MvcEndpointsTest {
     @Autowired
     private TestRestTemplate http;
