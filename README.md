@@ -1,44 +1,166 @@
-# Лабораторна робота 2. Трирівнева архітектура (core / persistence / web)
+# Лабораторна робота 4. Spring Boot Starter: IoC, DI, автоконфігурація
 
-Каталог книг із відгуками на багатомодульному Maven-проєкті. Доменна логіка й порти в `core`,
-доступ до даних через JDBC/H2 у `persistence`, HTTP (Servlet API, JSP) у `web`.
+Каталог книг із лабораторної 2, переведений на Spring Boot 3. Модулі `core`, `persistence`, `web`
+залишилися, але об'єкти тепер створює та зв'язує Spring-контейнер, сервер Tomcat вбудований,
+а налаштування винесені в `application.properties`.
 
 ## Середовище
 
 - JDK 21 (перевірено на Temurin 21.0.13)
 - Maven 3.9+
-- Jetty 11.0.26 (jetty-maven-plugin), Jakarta Servlet 5.0, JSP + JSTL 2.0
-- H2 2.2.224, Jackson 2.17.2, SLF4J 2.0.13 + Logback 1.5.6
-- JUnit 5.11.3, ArchUnit 1.3.0
+- Spring Boot 3.3.4 (Spring Framework 6.1), вбудований Tomcat 10.1, JSP (tomcat-embed-jasper) + JSTL 3.0
+- H2 2.2.224, Jackson (версія від Spring Boot), Logback (через spring-boot-starter-logging)
+- JUnit 5, AssertJ, spring-boot-starter-test, ArchUnit 1.3.0
 
 ## Структура
 
 ```
-pom.xml                  parent (packaging=pom)
-core/                    domain, port, service, exception
-persistence/             jdbc: Db, DbInit, JdbcBookRepository, JdbcCommentRepository; schema.sql, data.sql
-web/                     config: AppInit; web.http: сервлети; web.error: ErrorFilter; WEB-INF/views: JSP
+pom.xml                  parent: spring-boot-starter-parent 3.3.4, модулі core, persistence, web
+core/                    domain, port, service, exception (без Spring)
+persistence/             @Repository JdbcBookRepository, JdbcCommentRepository; @Component DbInitializer
+web/
+  sumdu.edu.ua.web.AppInit             @SpringBootApplication, main()
+  sumdu.edu.ua.config.CoreConfig       @Configuration: @Bean Clock, CatalogService, CommentService
+  sumdu.edu.ua.config.AppProperties    @ConfigurationProperties(prefix = "app")
+  sumdu.edu.ua.config.StartupReport    ApplicationRunner: звіт про біни під час старту
+  sumdu.edu.ua.web.config.ServletConfig  ServletRegistrationBean / FilterRegistrationBean замість web.xml
+  sumdu.edu.ua.web.service.BookDetailsService  @Service: книга + сторінка відгуків
+  sumdu.edu.ua.web.http                сервлети з конструкторами
+  resources/application.properties
 ```
 
-Напрямки залежностей: `web → core`, `persistence → core`, `core` ні від кого не залежить.
-Збирання об'єктів (репозиторії → сервіси) виконує `sumdu.edu.ua.config.AppInit`; сервлети отримують
-лише сервіси `core` з `ServletContext`.
+Напрямки залежностей не змінилися: `web → core`, `persistence → core`, `core` не залежить ні від кого,
+зокрема від Spring. `web` не імпортує класи `persistence`: сервлети отримують сервіси, а репозиторії
+потрапляють у сервіси через контейнер.
 
 ## Запуск
 
 ```
 mvn clean install
-mvn -pl web jetty:run
+mvn -pl web spring-boot:run
+```
+
+або зібраний архів:
+
+```
+java -jar web/target/web.war
 ```
 
 Відкрити http://localhost:8080/books
 
-## База даних
+Інший порт або параметр без зміни коду:
 
-- URL: `jdbc:h2:file:./data/library;AUTO_SERVER=TRUE` (користувач `sa`, без пароля)
-- Файл: `./data/library.mv.db` у каталозі, з якого запущено Maven
-- Схема створюється з `schema.sql` під час старту; демо-дані з `data.sql` додаються, якщо таблиця книг порожня
-- Інший URL можна задати так: `mvn -pl web jetty:run -Ddb.url=jdbc:h2:mem:demo;DB_CLOSE_DELAY=-1`
+```
+mvn -pl web spring-boot:run -Dspring-boot.run.arguments=--server.port=9090
+java -jar web/target/web.war --app.catalog.page-size=10
+```
+
+## IoC, DI та автоконфігурація
+
+**IoC (інверсія керування).** У лабораторній 2 об'єкти створював `AppInit` (ServletContextListener)
+вручну: `new JdbcBookRepository()`, `new CatalogService(repo)`, потім клав їх у `ServletContext`,
+а сервлети діставали їх через `getAttribute`. Тепер створенням, порядком і життєвим циклом
+об'єктів керує контейнер Spring (`ApplicationContext`). Код лише описує, що потрібно.
+
+**Біни та стереотипи.**
+
+| Анотація | Клас | Навіщо |
+|---|---|---|
+| `@SpringBootApplication` | `AppInit` | конфігурація + автоконфігурація + сканування пакета `sumdu.edu.ua` |
+| `@Repository` | `JdbcBookRepository`, `JdbcCommentRepository` | доступ до даних |
+| `@Component` | `DbInitializer`, `StartupReport` | службові біни |
+| `@Service` | `BookDetailsService` | прикладна логіка вебшару |
+| `@Configuration` + `@Bean` | `CoreConfig`, `ServletConfig` | біни з класів, які не можна або не варто анотувати |
+
+Класи `core` (`CatalogService`, `CommentService`) свідомо без `@Service`: ядро не має знати про
+фреймворк. Їх реєструють `@Bean`-методи в `CoreConfig`. Те саме з `java.time.Clock` – це клас JDK,
+анотацію на нього не поставиш, тому власний бін описано методом:
+
+```java
+@Bean
+public Clock clock(AppProperties props) {
+    return Clock.system(ZoneId.of(props.zone()));
+}
+```
+
+**DI через конструктор** (основний спосіб, поля `final`, легко тестувати):
+
+```java
+@Service
+public class BookDetailsService {
+    private final CatalogService catalog;
+    private final CommentService comments;
+
+    public BookDetailsService(CatalogService catalog, CommentService comments) {
+        this.catalog = catalog;
+        this.comments = comments;
+    }
+}
+```
+
+**DI через поле** (показано в `StartupReport`):
+
+```java
+@Autowired
+private ApplicationContext context;
+```
+
+**DI через параметри `@Bean`-методу**: `ServletConfig.booksServlet(CatalogService, BookDetailsService, int pageSize)`.
+
+**Автоконфігурація.** `spring-boot-starter-web` додає Tomcat, Spring MVC, Jackson і логування.
+Spring Boot бачить ці класи в classpath і сам створює `TomcatServletWebServerFactory`,
+`DispatcherServlet`, `ObjectMapper`, обробку статичних файлів тощо. Звіт про те, що ввімкнулося:
+
+```
+java -jar web/target/web.war --debug
+```
+
+(розділ `CONDITIONS EVALUATION REPORT`, групи `Positive matches` і `Negative matches`).
+
+**Життєвий цикл.** `DbInitializer` має `@PostConstruct` (створює схему та демо-дані) і `@PreDestroy`
+(пише в лог під час зупинки).
+
+## Налаштування
+
+`web/src/main/resources/application.properties`:
+
+| Ключ | Значення | Хто читає |
+|---|---|---|
+| `spring.application.name` | `book-catalog` | Spring, `StartupReport` (`@Value`) |
+| `server.port` | `8080` | вбудований Tomcat |
+| `server.servlet.session.tracking-modes` | `cookie` | сесії без `;jsessionid` в адресі |
+| `server.servlet.encoding.*` | UTF-8 | кирилиця у формах |
+| `app.zone` | `Europe/Kyiv` | `AppProperties` → бін `Clock` |
+| `app.catalog.page-size` | `5` | `AppProperties`, `ServletConfig` (`@Value`) |
+| `app.db.url` | `jdbc:h2:file:./data/library;AUTO_SERVER=TRUE` | `DbInitializer` (`@Value`) |
+
+Власні параметри зібрано в типізований record:
+
+```java
+@ConfigurationProperties(prefix = "app")
+public record AppProperties(@DefaultValue("UTC") String zone, @DefaultValue Catalog catalog) {
+    public record Catalog(@DefaultValue("5") int pageSize) {}
+}
+```
+
+## Перевірка завантаження бінів
+
+Під час старту `StartupReport` пише в консоль:
+
+```
+INFO  s.e.u.p.j.DbInitializer - Bean DbInitializer ready, database jdbc:h2:file:./data/library;AUTO_SERVER=TRUE
+INFO  s.e.u.c.StartupReport - book-catalog: 168 beans in context, own beans: app-sumdu.edu.ua.config.AppProperties, appInit, bookDetailsService, catalogService, commentService, coreConfig, dbInitializer, jdbcBookRepository, jdbcCommentRepository, servletConfig, startupReport
+INFO  s.e.u.c.StartupReport - Settings: zone=Europe/Kyiv, catalog page size=5
+INFO  s.e.u.c.StartupReport - Started at http://localhost:8080/books
+```
+
+Під час зупинки (Ctrl+C):
+
+```
+INFO  s.e.u.p.j.DbInitializer - Bean DbInitializer destroyed, application is stopping
+```
+
+Взаємодію бінів показує будь-який запит: сервлет → `CatalogService` → `JdbcBookRepository` → H2.
 
 ## Ендпоїнти
 
@@ -80,18 +202,12 @@ JSON API:
 
 ```
 curl -i "http://localhost:8080/api/books?q=spring&sort=title,desc&size=3"
-curl -i -X POST -H "Content-Type: application/json" -d "{\"author\":\"Dima\",\"text\":\"Nice\"}" http://localhost:8080/api/books/1/comments
+curl -i http://localhost:8080/api/books/1
+curl -i -X POST -H "Content-Type: application/json" -d "{\"title\":\"Clean Code\",\"author\":\"Robert Martin\",\"pubYear\":2008}" http://localhost:8080/api/books
 curl -i -X DELETE http://localhost:8080/api/books/1/comments/2
-curl -i http://localhost:8080/api/books/999
 ```
 
 Відгук з id 2 у демо-даних створено два дні тому, тому його видалення повертає 409.
-
-## Логування
-
-- INFO: створення та видалення відгуків (id, bookId, автор, довжина тексту)
-- WARN: відповіді 4xx (метод, шлях, код, причина)
-- ERROR: відповіді 5xx зі stacktrace
 
 ## Тести
 
@@ -99,9 +215,22 @@ curl -i http://localhost:8080/api/books/999
 mvn test
 ```
 
-- `CommentServiceTest`: правило 24 годин (фіксований `Clock`), валідація, 404
-- `JdbcRepositoriesTest`: пошук, пагінація, сортування, додавання та видалення відгуків на H2 in-memory
-- ArchUnit:
-  - `CoreArchitectureTest`: core не залежить від Servlet API, JDBC, persistence і web; порти є інтерфейсами; класи core мають публічні конструктори
-  - `PersistenceArchitectureTest`: репозиторії лише в persistence і реалізують порти core; persistence не залежить від web
-  - `WebArchitectureTest`: web не залежить від persistence; сервлети лише в `web.http`; фільтри лише в web
+- `CommentServiceTest`, `JdbcRepositoriesTest`, ArchUnit-тести – з лабораторної 2
+- `WebArchitectureTest`: додано правило «core не залежить від Spring»
+- `SpringContextTest` (`@SpringBootTest`, випадковий порт, H2 in-memory):
+  - усі власні біни створені, репозиторії мають потрібні реалізації, зареєстровано три сервлети
+  - біни є синглтонами, `Clock` налаштовано з властивості `app.zone`
+  - сервлети працюють через впроваджені сервіси (200, 404, 409)
+  - JSP-сторінка `/books` рендериться
+
+## Що змінилося порівняно з лабораторною 2
+
+| Було (лаб. 2) | Стало (лаб. 4) |
+|---|---|
+| Jetty через `jetty-maven-plugin` | вбудований Tomcat, `spring-boot:run` або `java -jar` |
+| `web.xml`: сервлети, фільтр, сесії | `ServletConfig` (`ServletRegistrationBean`, `FilterRegistrationBean`), `application.properties` |
+| `AppInit` (ServletContextListener) створює об'єкти через `new` | контейнер Spring, `@Repository`/`@Component`/`@Service`/`@Bean` |
+| сервлети беруть сервіси з `ServletContext` в `init()` | сервлети отримують сервіси через конструктор |
+| `logback.xml` | `logging.*` в `application.properties` |
+| `-Ddb.url` | `app.db.url` у properties або `--app.db.url=...` |
+| JSTL 2.0, `http://java.sun.com/jsp/jstl/core` | JSTL 3.0, `jakarta.tags.core` |
