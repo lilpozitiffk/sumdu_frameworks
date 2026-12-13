@@ -1,0 +1,114 @@
+package sumdu.edu.ua.core;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import sumdu.edu.ua.core.domain.Book;
+import sumdu.edu.ua.core.domain.Comment;
+import sumdu.edu.ua.core.domain.Page;
+import sumdu.edu.ua.core.domain.PageRequest;
+import sumdu.edu.ua.core.exception.BusinessRuleException;
+import sumdu.edu.ua.core.exception.NotFoundException;
+import sumdu.edu.ua.core.exception.ValidationException;
+import sumdu.edu.ua.core.port.CatalogRepositoryPort;
+import sumdu.edu.ua.core.port.CommentRepositoryPort;
+import sumdu.edu.ua.core.service.CommentService;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CommentServiceTest {
+    static final Instant NOW = Instant.parse("2026-12-13T12:00:00Z");
+
+    final List<Comment> stored = new ArrayList<>();
+    CommentService service;
+
+    @BeforeEach
+    void setUp() {
+        CatalogRepositoryPort books = new CatalogRepositoryPort() {
+            @Override
+            public Page<Book> search(String query, PageRequest request) {
+                return Page.of(List.of(), request, 0);
+            }
+
+            @Override
+            public Optional<Book> findById(long id) {
+                return id == 1 ? Optional.of(new Book(1, "Title", "Author", 2020)) : Optional.empty();
+            }
+
+            @Override
+            public Book add(String title, String author, int pubYear) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        CommentRepositoryPort comments = new CommentRepositoryPort() {
+            @Override
+            public Comment add(long bookId, String author, String text) {
+                Comment c = new Comment(stored.size() + 1, bookId, author, text, NOW);
+                stored.add(c);
+                return c;
+            }
+
+            @Override
+            public Page<Comment> list(long bookId, String author, Instant since, PageRequest request) {
+                return Page.of(stored, request, stored.size());
+            }
+
+            @Override
+            public Optional<Comment> findById(long bookId, long commentId) {
+                return stored.stream().filter(c -> c.id() == commentId && c.bookId() == bookId).findFirst();
+            }
+
+            @Override
+            public boolean delete(long bookId, long commentId) {
+                return stored.removeIf(c -> c.id() == commentId && c.bookId() == bookId);
+            }
+        };
+        service = new CommentService(comments, books, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    @Test
+    void deletesCommentYoungerThan24Hours() {
+        stored.add(new Comment(10, 1, "a", "t", NOW.minus(Duration.ofHours(23))));
+        service.delete(1, 10);
+        assertTrue(stored.isEmpty());
+    }
+
+    @Test
+    void refusesToDeleteCommentOlderThan24Hours() {
+        stored.add(new Comment(11, 1, "a", "t", NOW.minus(Duration.ofHours(25))));
+        assertThrows(BusinessRuleException.class, () -> service.delete(1, 11));
+        assertEquals(1, stored.size());
+    }
+
+    @Test
+    void refusesToDeleteCommentOf24HoursAndOneMinute() {
+        stored.add(new Comment(12, 1, "a", "t", NOW.minus(Duration.ofHours(24).plusMinutes(1))));
+        assertThrows(BusinessRuleException.class, () -> service.delete(1, 12));
+    }
+
+    @Test
+    void deleteOfMissingCommentIsNotFound() {
+        assertThrows(NotFoundException.class, () -> service.delete(1, 999));
+    }
+
+    @Test
+    void validatesAuthorAndText() {
+        assertThrows(ValidationException.class, () -> service.add(1, " ", "text"));
+        assertThrows(ValidationException.class, () -> service.add(1, "a".repeat(65), "text"));
+        assertThrows(ValidationException.class, () -> service.add(1, "author", "t".repeat(1001)));
+    }
+
+    @Test
+    void commentForMissingBookIsNotFound() {
+        assertThrows(NotFoundException.class, () -> service.add(2, "author", "text"));
+    }
+}
