@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <title>Відгуки</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+    form { display: flex; gap: .5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+    input { padding: .4rem; } button { padding: .4rem .9rem; }
+    li { margin: .3rem 0; } .meta { color: #777; font-size: .85em; }
+  </style>
+</head>
+<body>
+<h2>Відгуки</h2>
+<form id="f">
+  <input name="author" placeholder="Ваше ім'я" required maxlength="64">
+  <input name="text" placeholder="Ваш відгук" required maxlength="1000" style="width:50%">
+  <button>Надіслати</button>
+</form>
+<ul id="list"></ul>
+<script>
+async function load() {
+  const r = await fetch('comments');
+  const a = await r.json();
+  const ul = document.getElementById('list');
+  ul.innerHTML = '';
+  if (!a.length) { ul.innerHTML = '<li>Ще немає відгуків</li>'; return; }
+  a.forEach(c => {
+    const li = document.createElement('li');
+    li.textContent = `${c.author}: ${c.text}`;
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = `  #${c.id} · ${new Date(c.createdAt).toLocaleString()}`;
+    li.appendChild(meta);
+    ul.appendChild(li);
+  });
+}
+document.getElementById('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = new URLSearchParams(new FormData(e.target));
+  const r = await fetch('comments', { method: 'POST', body });
+  if (r.ok) { e.target.reset(); load(); }
+  else alert('Помилка ' + r.status);
+});
+load();
+</script>
+</body>
+</html>
