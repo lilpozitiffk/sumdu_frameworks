@@ -1,5 +1,6 @@
 package sumdu.edu.ua.config;
 
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import sumdu.edu.ua.core.port.CatalogRepositoryPort;
@@ -8,13 +9,14 @@ import sumdu.edu.ua.core.service.CatalogService;
 import sumdu.edu.ua.core.service.CommentService;
 
 import java.time.Clock;
+import java.time.ZoneId;
 
 @Configuration
+@EnableConfigurationProperties(AppProperties.class)
 public class CoreConfig {
-
     @Bean
-    public Clock clock() {
-        return Clock.systemUTC();
+    public Clock clock(AppProperties props) {
+        return Clock.system(ZoneId.of(props.zone()));
     }
 
     @Bean
