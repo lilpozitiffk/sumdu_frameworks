@@ -11,7 +11,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import sumdu.edu.ua.core.domain.Comment;
+import sumdu.edu.ua.core.exception.BusinessRuleException;
 import sumdu.edu.ua.core.exception.ValidationException;
 import sumdu.edu.ua.core.service.CommentService;
 import sumdu.edu.ua.web.dto.NewCommentRequest;
@@ -38,17 +40,26 @@ public class CommentsController {
     }
 
     @PostMapping(params = "_method=delete")
-    public String deleteFromForm(@RequestParam long bookId, @RequestParam long commentId) {
-        Comment c = comments.delete(bookId, commentId);
-        log.info("Comment deleted id={} bookId={} author='{}'", c.id(), bookId, c.author());
+    public String deleteFromForm(@RequestParam long bookId, @RequestParam long commentId, RedirectAttributes flash) {
+        try {
+            Comment c = comments.delete(bookId, commentId);
+            log.info("Comment deleted id={} bookId={} author='{}'", c.id(), bookId, c.author());
+        } catch (BusinessRuleException e) {
+            flash.addFlashAttribute("error", "error.comment.tooOld");
+        }
         return "redirect:/books/" + bookId;
     }
 
     @PostMapping
     public String addFromForm(@RequestParam long bookId,
                               @RequestParam(required = false) String author,
-                              @RequestParam(required = false) String text) {
-        add(bookId, author, text);
+                              @RequestParam(required = false) String text,
+                              RedirectAttributes flash) {
+        try {
+            add(bookId, author, text);
+        } catch (ValidationException e) {
+            flash.addFlashAttribute("error", "error.comment.required");
+        }
         return "redirect:/books/" + bookId;
     }
 
