@@ -9,6 +9,8 @@
 
 <h1 th:text="#{books.title}">Каталог книг</h1>
 
+<p th:if="${mailStatus}" th:class="${mailStatus == 'mail.failed'} ? 'error' : 'muted'" th:text="#{__${mailStatus}__}"></p>
+
 <form method="get" th:action="@{/books}">
   <input name="q" th:value="${q}" th:placeholder="#{books.search}">
   <select name="sort">

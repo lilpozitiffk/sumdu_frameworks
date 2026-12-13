@@ -14,11 +14,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import sumdu.edu.ua.core.domain.Book;
 import sumdu.edu.ua.core.domain.Page;
 import sumdu.edu.ua.core.exception.ValidationException;
 import sumdu.edu.ua.core.service.CatalogService;
 import sumdu.edu.ua.web.dto.AddBookForm;
+import sumdu.edu.ua.web.mail.MailService;
 import sumdu.edu.ua.web.service.BookDetails;
 import sumdu.edu.ua.web.service.BookDetailsService;
 
@@ -33,13 +35,15 @@ public class BooksController {
     private final CatalogService catalog;
     private final BookDetailsService details;
     private final Clock clock;
+    private final MailService mail;
     private final int pageSize;
 
-    public BooksController(CatalogService catalog, BookDetailsService details, Clock clock,
+    public BooksController(CatalogService catalog, BookDetailsService details, Clock clock, MailService mail,
                            @Value("${app.catalog.page-size:5}") int pageSize) {
         this.catalog = catalog;
         this.details = details;
         this.clock = clock;
+        this.mail = mail;
         this.pageSize = pageSize;
     }
 
@@ -73,7 +77,7 @@ public class BooksController {
     }
 
     @PostMapping("/add")
-    public String add(@ModelAttribute("bookForm") AddBookForm form, BindingResult errors) {
+    public String add(@ModelAttribute("bookForm") AddBookForm form, BindingResult errors, RedirectAttributes flash) {
         if (form.getTitle() == null || form.getTitle().isBlank()) {
             errors.rejectValue("title", "error.required");
         }
@@ -91,14 +95,29 @@ public class BooksController {
         if (errors.hasErrors()) {
             return "book-form";
         }
+        Book book;
         try {
-            Book book = catalog.add(form.getTitle(), form.getAuthor(), form.getPubYear());
+            book = catalog.add(form.getTitle(), form.getAuthor(), form.getPubYear());
             log.info("Book created from form id={} title='{}'", book.id(), book.title());
         } catch (ValidationException e) {
             errors.reject("error.book", new Object[]{e.getMessage()}, e.getMessage());
             return "book-form";
         }
+        flash.addFlashAttribute("mailStatus", notify(book));
         return "redirect:/books";
+    }
+
+    private String notify(Book book) {
+        if (!mail.isConfigured()) {
+            log.warn("Mail is not configured (MAIL_USERNAME is empty), email for book id={} skipped", book.id());
+            return "mail.off";
+        }
+        try {
+            mail.sendNewBookEmail(book);
+            return "mail.sent";
+        } catch (RuntimeException e) {
+            return "mail.failed";
+        }
     }
 
     @GetMapping(value = "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
