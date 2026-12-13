@@ -10,6 +10,9 @@ import sumdu.edu.ua.core.port.CatalogRepositoryPort;
 import sumdu.edu.ua.core.port.CommentRepositoryPort;
 import sumdu.edu.ua.core.service.CatalogService;
 import sumdu.edu.ua.core.service.CommentService;
+import org.springframework.web.servlet.LocaleResolver;
+import org.springframework.web.servlet.i18n.CookieLocaleResolver;
+import sumdu.edu.ua.web.config.LanguageConfig;
 import sumdu.edu.ua.web.config.WebConfig;
 import sumdu.edu.ua.web.controller.BooksApiController;
 import sumdu.edu.ua.web.controller.BooksController;
@@ -36,6 +39,12 @@ class SpringContextTest {
         assertThat(context.getBean(BooksController.class)).isNotNull();
         assertThat(context.getBean(CommentsController.class)).isNotNull();
         assertThat(context.getBean(WebConfig.class)).isNotNull();
+        assertThat(context.getBean(LanguageConfig.class)).isNotNull();
+    }
+
+    @Test
+    void localeResolverIsCookieBased() {
+        assertThat(context.getBean("localeResolver", LocaleResolver.class)).isInstanceOf(CookieLocaleResolver.class);
     }
 
     @Test

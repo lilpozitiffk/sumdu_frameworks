@@ -36,7 +36,7 @@ class MvcEndpointsTest {
     }
 
     @Test
-    void booksReturnsJsonForApiClientsAndJspForBrowser() {
+    void booksReturnsJsonForApiClientsAndThymeleafPageForBrowser() {
         ResponseEntity<String> json = get("/books", MediaType.ALL);
         assertThat(json.getStatusCode().value()).isEqualTo(200);
         assertThat(json.getHeaders().getContentType().isCompatibleWith(MediaType.APPLICATION_JSON)).isTrue();
@@ -44,7 +44,7 @@ class MvcEndpointsTest {
 
         ResponseEntity<String> html = get("/books", MediaType.TEXT_HTML);
         assertThat(html.getStatusCode().value()).isEqualTo(200);
-        assertThat(html.getBody()).contains("<table").doesNotContain("<c:forEach");
+        assertThat(html.getBody()).contains("<table", "<td>").doesNotContain("<tr th:each");
     }
 
     @Test
@@ -94,9 +94,11 @@ class MvcEndpointsTest {
     }
 
     @Test
-    void staticFilesAndWelcomePageStillWorkWithEnableWebMvc() {
-        assertThat(get("/", MediaType.TEXT_HTML).getStatusCode().value()).isEqualTo(200);
+    void rootLeadsToCatalogAndStaticFilesWork() {
+        ResponseEntity<String> root = get("/", MediaType.TEXT_HTML);
+        assertThat(root.getStatusCode().value()).isEqualTo(200);
+        assertThat(root.getBody()).contains("<table");
         assertThat(get("/style.css", MediaType.ALL).getStatusCode().value()).isEqualTo(200);
-        assertThat(get("/WEB-INF/views/books.jsp", MediaType.ALL).getStatusCode().value()).isEqualTo(404);
+        assertThat(get("/templates/books.html", MediaType.ALL).getStatusCode().value()).isEqualTo(404);
     }
 }
