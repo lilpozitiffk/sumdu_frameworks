@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments/header :: head(#{books.title})}">
+  <meta charset="UTF-8">
+  <title>Каталог книг</title>
+</head>
+<body>
+<header th:replace="~{fragments/header :: header}"></header>
+
+<h1 th:text="#{books.title}">Каталог книг</h1>
+
+<form method="get" th:action="@{/books}">
+  <input name="q" th:value="${q}" th:placeholder="#{books.search}">
+  <select name="sort">
+    <option value="id" th:selected="${sort == 'id'}" th:text="#{sort.id}">id</option>
+    <option value="title" th:selected="${sort == 'title'}" th:text="#{sort.title}">назва ↑</option>
+    <option value="title,desc" th:selected="${sort == 'title,desc'}" th:text="#{sort.titleDesc}">назва ↓</option>
+    <option value="author" th:selected="${sort == 'author'}" th:text="#{sort.author}">автор ↑</option>
+    <option value="pubYear,desc" th:selected="${sort == 'pubYear,desc'}" th:text="#{sort.yearDesc}">рік ↓</option>
+  </select>
+  <select name="size">
+    <option th:each="n : ${ {5, 10, 20} }" th:value="${n}" th:text="${n}" th:selected="${n == size}">5</option>
+  </select>
+  <button th:text="#{books.find}">Знайти</button>
+</form>
+
+<p class="muted" th:if="${#lists.isEmpty(books.items)}" th:text="#{books.empty}">Немає книг</p>
+
+<table th:unless="${#lists.isEmpty(books.items)}">
+  <tr>
+    <th>#</th>
+    <th th:text="#{book.title}">Назва</th>
+    <th th:text="#{book.author}">Автор</th>
+    <th th:text="#{book.year}">Рік</th>
+  </tr>
+  <tr th:each="b : ${books.items}">
+    <td th:text="${b.id}">1</td>
+    <td><a th:href="@{/books/{id}(id=${b.id})}" th:text="${b.title}">Кобзар</a></td>
+    <td th:text="${b.author}">Тарас Шевченко</td>
+    <td th:text="${b.pubYear}">1840</td>
+  </tr>
+</table>
+
+<div class="pager">
+  <a th:if="${books.page > 0}"
+     th:href="@{/books(q=${q},sort=${sort},size=${size},page=${books.page - 1})}" th:text="#{pager.prev}">← попередня</a>
+  <span th:text="#{pager.info(${books.page + 1}, ${books.totalPages == 0 ? 1 : books.totalPages}, ${books.totalElements})}">сторінка 1 з 1</span>
+  <a th:if="${books.page + 1 < books.totalPages}"
+     th:href="@{/books(q=${q},sort=${sort},size=${size},page=${books.page + 1})}" th:text="#{pager.next}">наступна →</a>
+</div>
+
+<p><a th:href="@{/books/add}" th:text="#{nav.add}">Додати книгу</a></p>
+<p class="muted">JSON API: <a th:href="@{/api/books}">/api/books</a></p>
+
+<footer th:replace="~{fragments/header :: footer}"></footer>
+</body>
+</html>

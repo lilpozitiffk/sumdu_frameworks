@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments/header :: head(${book.title})}">
+  <meta charset="UTF-8">
+  <title>Книга</title>
+</head>
+<body>
+<header th:replace="~{fragments/header :: header}"></header>
+
+<h1 th:text="${book.title}">Кобзар</h1>
+<p class="muted" th:text="|${book.author}, ${book.pubYear}|">Тарас Шевченко, 1840</p>
+
+<p class="error" th:if="${error}" th:text="#{__${error}__}"></p>
+
+<h2 th:text="#{comments.header(${comments.totalElements})}">Відгуки (0)</h2>
+<p class="muted" th:if="${#lists.isEmpty(comments.items)}" th:text="#{comments.empty}">Відгуків ще немає</p>
+
+<div class="comment" th:each="cm : ${comments.items}">
+  <b th:text="${cm.author}">Dima</b>
+  <span class="muted" th:text="${#temporals.format(cm.createdAt.atZone(zone), 'yyyy-MM-dd HH:mm')}">2025-01-01 12:00</span>
+  <form method="post" th:action="@{/comments}" class="inline">
+    <input type="hidden" name="bookId" th:value="${book.id}">
+    <input type="hidden" name="commentId" th:value="${cm.id}">
+    <input type="hidden" name="_method" value="delete">
+    <button th:text="#{comments.delete}">видалити</button>
+  </form>
+  <br><span th:text="${cm.text}">Текст</span>
+</div>
+
+<div class="pager">
+  <a th:if="${comments.page > 0}" th:href="@{/books/{id}(id=${book.id},page=${comments.page - 1})}"
+     th:text="#{comments.newer}">← новіші</a>
+  <a th:if="${comments.page + 1 < comments.totalPages}" th:href="@{/books/{id}(id=${book.id},page=${comments.page + 1})}"
+     th:text="#{comments.older}">старіші →</a>
+</div>
+
+<h3 th:text="#{comments.add}">Залишити відгук</h3>
+<form method="post" th:action="@{/comments}" class="stack">
+  <input type="hidden" name="bookId" th:value="${book.id}">
+  <input name="author" th:placeholder="#{comments.author}" maxlength="64" required>
+  <textarea name="text" th:placeholder="#{comments.text}" maxlength="1000" required></textarea>
+  <button th:text="#{comments.send}">Надіслати</button>
+</form>
+<p class="muted" th:text="#{comments.rule}">Відгук можна видалити лише протягом 24 годин після створення.</p>
+
+<footer th:replace="~{fragments/header :: footer}"></footer>
+</body>
+</html>
