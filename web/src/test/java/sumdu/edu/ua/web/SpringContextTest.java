@@ -17,6 +17,8 @@ import sumdu.edu.ua.web.config.WebConfig;
 import sumdu.edu.ua.web.controller.BooksApiController;
 import sumdu.edu.ua.web.controller.BooksController;
 import sumdu.edu.ua.web.controller.CommentsController;
+import sumdu.edu.ua.web.mail.EmailTemplateProcessor;
+import sumdu.edu.ua.web.mail.MailService;
 
 import java.time.Clock;
 import java.time.ZoneId;
@@ -40,6 +42,9 @@ class SpringContextTest {
         assertThat(context.getBean(CommentsController.class)).isNotNull();
         assertThat(context.getBean(WebConfig.class)).isNotNull();
         assertThat(context.getBean(LanguageConfig.class)).isNotNull();
+        assertThat(context.getBean(MailService.class)).isNotNull();
+        assertThat(context.getBean(EmailTemplateProcessor.class)).isNotNull();
+        assertThat(context.getBean("freemarkerEmailConfig")).isInstanceOf(freemarker.template.Configuration.class);
     }
 
     @Test

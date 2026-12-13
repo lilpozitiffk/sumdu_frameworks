@@ -103,7 +103,8 @@ class ThymeleafPagesTest {
     void validFormAddsBookAndRedirects() throws Exception {
         mvc.perform(post("/books/add").param("title", "Лісова пісня").param("author", "Леся Українка").param("pubYear", "1911"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/books"));
+                .andExpect(redirectedUrl("/books"))
+                .andExpect(flash().attribute("mailStatus", "mail.off"));
         mvc.perform(get("/books").accept(MediaType.TEXT_HTML).param("q", "Лісова"))
                 .andExpect(content().string(containsString("Леся Українка")));
     }
@@ -115,7 +116,7 @@ class ThymeleafPagesTest {
                 .andExpect(view().name("book"))
                 .andExpect(content().string(containsString("Залишити відгук")))
                 .andExpect(content().string(containsString("class=\"topbar\"")))
-                .andExpect(content().string(containsString("Лабораторна робота 6")));
+                .andExpect(content().string(containsString("Лабораторна робота 7")));
     }
 
     @Test
