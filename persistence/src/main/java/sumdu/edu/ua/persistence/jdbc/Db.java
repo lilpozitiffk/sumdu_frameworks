@@ -15,11 +15,18 @@ public final class Db {
         }
     }
 
+    private static volatile String configuredUrl;
+
     private Db() {
     }
 
+    public static void useUrl(String url) {
+        configuredUrl = url;
+    }
+
     public static String url() {
-        return System.getProperty("db.url", DEFAULT_URL);
+        String url = configuredUrl;
+        return url != null ? url : System.getProperty("db.url", DEFAULT_URL);
     }
 
     public static Connection get() throws SQLException {

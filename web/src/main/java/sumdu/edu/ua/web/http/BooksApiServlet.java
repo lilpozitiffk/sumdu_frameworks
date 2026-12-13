@@ -10,10 +10,10 @@ import sumdu.edu.ua.core.domain.Comment;
 import sumdu.edu.ua.core.domain.Page;
 import sumdu.edu.ua.core.service.CatalogService;
 import sumdu.edu.ua.core.service.CommentService;
+import sumdu.edu.ua.web.service.BookDetailsService;
 import sumdu.edu.ua.web.error.HttpError;
 
 import java.io.IOException;
-import java.util.Map;
 
 import static sumdu.edu.ua.web.http.Params.id;
 import static sumdu.edu.ua.web.http.Params.intParam;
@@ -23,13 +23,14 @@ import static sumdu.edu.ua.web.http.Params.parts;
 public class BooksApiServlet extends HttpServlet {
     private static final Logger log = LoggerFactory.getLogger(BooksApiServlet.class);
 
-    private CatalogService catalog;
-    private CommentService comments;
+    private final CatalogService catalog;
+    private final CommentService comments;
+    private final BookDetailsService details;
 
-    @Override
-    public void init() {
-        catalog = (CatalogService) getServletContext().getAttribute("catalogService");
-        comments = (CommentService) getServletContext().getAttribute("commentService");
+    public BooksApiServlet(CatalogService catalog, CommentService comments, BookDetailsService details) {
+        this.catalog = catalog;
+        this.comments = comments;
+        this.details = details;
     }
 
     @Override
@@ -41,8 +42,7 @@ public class BooksApiServlet extends HttpServlet {
             Json.write(resp, 200, page);
         } else if (p.length == 1) {
             long id = id(p[0]);
-            Book book = catalog.get(id);
-            Json.write(resp, 200, Map.of("book", book, "comments", comments.list(id, 0, intParam(req, "size", 10))));
+            Json.write(resp, 200, details.details(id, 0, intParam(req, "size", 10)));
         } else if (p.length == 2 && p[1].equals("comments")) {
             Json.write(resp, 200, comments.list(id(p[0]), req.getParameter("author"),
                     Params.instantOrNull(req, "since"), intParam(req, "page", 0), intParam(req, "size", 10)));

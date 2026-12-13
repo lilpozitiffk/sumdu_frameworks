@@ -15,11 +15,10 @@ import static sumdu.edu.ua.web.http.Params.requiredId;
 public class CommentsServlet extends HttpServlet {
     private static final Logger log = LoggerFactory.getLogger(CommentsServlet.class);
 
-    private CommentService comments;
+    private final CommentService comments;
 
-    @Override
-    public void init() {
-        comments = (CommentService) getServletContext().getAttribute("commentService");
+    public CommentsServlet(CommentService comments) {
+        this.comments = comments;
     }
 
     @Override
