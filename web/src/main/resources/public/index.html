@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <title>Каталог книг</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 860px; margin: 24px auto; padding: 0 16px; color: #222; }
+        form { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+        input, select, textarea, button { font: inherit; padding: 6px 8px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { text-align: left; padding: 6px; border-bottom: 1px solid #ddd; }
+        .muted { color: #777; font-size: 0.9em; }
+        .error { color: #b00020; min-height: 1.2em; }
+        .comment { border-bottom: 1px solid #eee; padding: 8px 0; }
+        #book { display: none; border-top: 2px solid #333; margin-top: 24px; }
+    </style>
+</head>
+<body>
+<h1>Каталог книг</h1>
+<form id="search">
+    <input name="q" placeholder="Назва або автор">
+    <select name="sort">
+        <option value="id">id ↑</option>
+        <option value="title">назва ↑</option>
+        <option value="title,desc">назва ↓</option>
+        <option value="author">автор ↑</option>
+        <option value="pubYear,desc">рік ↓</option>
+    </select>
+    <select name="size"><option>5</option><option selected>10</option><option>20</option></select>
+    <button>Знайти</button>
+</form>
+<table>
+    <thead><tr><th>#</th><th>Назва</th><th>Автор</th><th>Рік</th></tr></thead>
+    <tbody id="rows"></tbody>
+</table>
+<p>
+    <button id="prev">←</button>
+    <span id="info"></span>
+    <button id="next">→</button>
+</p>
+<div class="error" id="err"></div>
+
+<section id="book">
+    <h2 id="title"></h2>
+    <p class="muted" id="meta"></p>
+    <h3>Відгуки</h3>
+    <div id="comments"></div>
+    <form id="add">
+        <input name="author" placeholder="Ваше ім'я" maxlength="64" required>
+        <input name="text" placeholder="Текст відгуку" maxlength="1000" required style="flex: 1">
+        <button>Надіслати</button>
+    </form>
+    <p class="muted">Відгук можна видалити лише протягом 24 годин після створення.</p>
+</section>
+
+<script>
+    let page = 0;
+    let last = null;
+    let bookId = null;
+    const search = document.getElementById('search');
+    const err = document.getElementById('err');
+
+    function esc(s) {
+        const d = document.createElement('div');
+        d.textContent = s;
+        return d.innerHTML;
+    }
+
+    async function call(url, options) {
+        const r = await fetch(url, options);
+        if (r.status === 204) return null;
+        const body = await r.json();
+        if (!r.ok) throw new Error(body.status + ' ' + body.error + ': ' + body.message);
+        return body;
+    }
+
+    async function load() {
+        const params = new URLSearchParams(new FormData(search));
+        params.set('page', page);
+        try {
+            last = await call('/api/books?' + params);
+            document.getElementById('rows').innerHTML = last.items.map(b =>
+                '<tr><td>' + b.id + '</td><td><a href="#" data-id="' + b.id + '">' + esc(b.title) +
+                '</a></td><td>' + esc(b.author) + '</td><td>' + b.pubYear + '</td></tr>').join('');
+            document.getElementById('info').textContent =
+                'сторінка ' + (last.page + 1) + ' з ' + Math.max(last.totalPages, 1) + ', усього ' + last.totalElements;
+            err.textContent = '';
+        } catch (e) {
+            err.textContent = e.message;
+        }
+    }
+
+    async function openBook(id) {
+        try {
+            const data = await call('/api/books/' + id);
+            bookId = id;
+            document.getElementById('book').style.display = 'block';
+            document.getElementById('title').textContent = data.book.title;
+            document.getElementById('meta').textContent = data.book.author + ', ' + data.book.pubYear;
+            document.getElementById('comments').innerHTML = data.comments.items.length === 0
+                ? '<p class="muted">Відгуків ще немає</p>'
+                : data.comments.items.map(c =>
+                    '<div class="comment"><b>' + esc(c.author) + '</b> <span class="muted">' +
+                    new Date(c.createdAt).toLocaleString() + '</span> <button data-cid="' + c.id +
+                    '">видалити</button><br>' + esc(c.text) + '</div>').join('');
+            err.textContent = '';
+        } catch (e) {
+            err.textContent = e.message;
+        }
+    }
+
+    search.addEventListener('submit', e => { e.preventDefault(); page = 0; load(); });
+    document.getElementById('prev').onclick = () => { if (page > 0) { page--; load(); } };
+    document.getElementById('next').onclick = () => { if (last && page + 1 < last.totalPages) { page++; load(); } };
+    document.getElementById('rows').addEventListener('click', e => {
+        if (e.target.dataset.id) { e.preventDefault(); openBook(e.target.dataset.id); }
+    });
+
+    document.getElementById('comments').addEventListener('click', async e => {
+        const cid = e.target.dataset.cid;
+        if (!cid) return;
+        try {
+            await call('/api/books/' + bookId + '/comments/' + cid, { method: 'DELETE' });
+            openBook(bookId);
+        } catch (ex) {
+            err.textContent = ex.message;
+        }
+    });
+
+    document.getElementById('add').addEventListener('submit', async e => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        try {
+            await call('/api/books/' + bookId + '/comments', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ author: f.get('author'), text: f.get('text') })
+            });
+            e.target.reset();
+            openBook(bookId);
+        } catch (ex) {
+            err.textContent = ex.message;
+        }
+    });
+
+    load();
+</script>
+</body>
+</html>
