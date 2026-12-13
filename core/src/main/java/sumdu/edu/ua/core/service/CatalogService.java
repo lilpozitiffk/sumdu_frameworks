@@ -30,6 +30,7 @@ public class CatalogService {
     }
 
     public Book get(long id) {
+        positiveId(id, "book id");
         return books.findById(id)
                 .orElseThrow(() -> new NotFoundException("book " + id + " not found"));
     }
@@ -53,5 +54,12 @@ public class CatalogService {
             throw new ValidationException(name + " must be <= " + max + " chars");
         }
         return v;
+    }
+
+    static long positiveId(long id, String name) {
+        if (id < 1) {
+            throw new ValidationException(name + " must be a positive number: " + id);
+        }
+        return id;
     }
 }

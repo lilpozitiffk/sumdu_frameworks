@@ -50,6 +50,8 @@ public class CommentService {
     }
 
     public Comment delete(long bookId, long commentId) {
+        CatalogService.positiveId(bookId, "book id");
+        CatalogService.positiveId(commentId, "comment id");
         Comment c = comments.findById(bookId, commentId)
                 .orElseThrow(() -> new NotFoundException("comment " + commentId + " of book " + bookId + " not found"));
         Duration age = Duration.between(c.createdAt(), Instant.now(clock));
@@ -61,6 +63,7 @@ public class CommentService {
     }
 
     private void requireBook(long bookId) {
+        CatalogService.positiveId(bookId, "book id");
         if (books.findById(bookId).isEmpty()) {
             throw new NotFoundException("book " + bookId + " not found");
         }

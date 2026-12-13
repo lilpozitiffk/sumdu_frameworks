@@ -111,4 +111,11 @@ class CommentServiceTest {
     void commentForMissingBookIsNotFound() {
         assertThrows(NotFoundException.class, () -> service.add(2, "author", "text"));
     }
+
+    @Test
+    void rejectsNonPositiveIds() {
+        assertThrows(ValidationException.class, () -> service.add(0, "Dima", "text"));
+        assertThrows(ValidationException.class, () -> service.list(-1, 0, 10));
+        assertThrows(ValidationException.class, () -> service.delete(1, 0));
+    }
 }
