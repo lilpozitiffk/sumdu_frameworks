@@ -51,6 +51,24 @@ public class JpaCatalogRepositoryAdapter implements CatalogRepositoryPort {
         return toDomain(books.save(new BookEntity(title, author, pubYear)));
     }
 
+    @Override
+    @Transactional
+    public Optional<Book> update(long id, String title, String author, int pubYear) {
+        return books.findById(id).map(e -> {
+            e.update(title, author, pubYear);
+            return toDomain(e);
+        });
+    }
+
+    @Override
+    @Transactional
+    public boolean delete(long id) {
+        return books.findById(id).map(e -> {
+            books.delete(e);
+            return true;
+        }).orElse(false);
+    }
+
     static Book toDomain(BookEntity e) {
         return new Book(e.getId(), e.getTitle(), e.getAuthor(), e.getPubYear());
     }

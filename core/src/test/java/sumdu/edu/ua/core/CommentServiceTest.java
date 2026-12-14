@@ -49,6 +49,16 @@ class CommentServiceTest {
             public Book add(String title, String author, int pubYear) {
                 throw new UnsupportedOperationException();
             }
+
+            @Override
+            public Optional<Book> update(long id, String title, String author, int pubYear) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public boolean delete(long id) {
+                throw new UnsupportedOperationException();
+            }
         };
         CommentRepositoryPort comments = new CommentRepositoryPort() {
             @Override

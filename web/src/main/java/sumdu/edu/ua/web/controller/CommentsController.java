@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -17,6 +18,8 @@ import sumdu.edu.ua.core.exception.BusinessRuleException;
 import sumdu.edu.ua.core.exception.ValidationException;
 import sumdu.edu.ua.core.service.CommentService;
 import sumdu.edu.ua.web.dto.NewCommentRequest;
+
+import java.security.Principal;
 
 @Controller
 @RequestMapping("/comments")
@@ -32,13 +35,14 @@ public class CommentsController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     @ResponseStatus(HttpStatus.CREATED)
-    public Comment addJson(@RequestBody NewCommentRequest body) {
+    public Comment addJson(@RequestBody NewCommentRequest body, Principal principal) {
         if (body.bookId() == null) {
             throw new ValidationException("bookId is required");
         }
-        return add(body.bookId(), body.author(), body.text());
+        return add(body.bookId(), principal.getName(), body.text());
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping(params = "_method=delete")
     public String deleteFromForm(@RequestParam long bookId, @RequestParam long commentId, RedirectAttributes flash) {
         try {
@@ -52,11 +56,11 @@ public class CommentsController {
 
     @PostMapping
     public String addFromForm(@RequestParam long bookId,
-                              @RequestParam(required = false) String author,
                               @RequestParam(required = false) String text,
+                              Principal principal,
                               RedirectAttributes flash) {
         try {
-            add(bookId, author, text);
+            add(bookId, principal.getName(), text);
         } catch (ValidationException e) {
             flash.addFlashAttribute("error", "error.comment.required");
         }

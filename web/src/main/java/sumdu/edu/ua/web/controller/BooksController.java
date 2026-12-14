@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -70,14 +71,72 @@ public class BooksController {
         return "books";
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping(value = "/add", produces = MediaType.TEXT_HTML_VALUE)
     public String addForm(Model model) {
         model.addAttribute("bookForm", new AddBookForm());
         return "book-form";
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/add")
     public String add(@ModelAttribute("bookForm") AddBookForm form, BindingResult errors, RedirectAttributes flash) {
+        validate(form, errors);
+        if (errors.hasErrors()) {
+            return "book-form";
+        }
+        Book book;
+        try {
+            book = catalog.add(form.getTitle(), form.getAuthor(), form.getPubYear());
+            log.info("Book created from form id={} title='{}'", book.id(), book.title());
+        } catch (ValidationException e) {
+            errors.reject("error.book", new Object[]{e.getMessage()}, e.getMessage());
+            return "book-form";
+        }
+        flash.addFlashAttribute("mailStatus", notify(book));
+        return "redirect:/books";
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping(value = "/{id}/edit", produces = MediaType.TEXT_HTML_VALUE)
+    public String editForm(@PathVariable long id, Model model) {
+        Book book = catalog.get(id);
+        AddBookForm form = new AddBookForm();
+        form.setTitle(book.title());
+        form.setAuthor(book.author());
+        form.setPubYear(book.pubYear());
+        model.addAttribute("bookForm", form);
+        model.addAttribute("bookId", id);
+        return "book-form";
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/{id}/edit")
+    public String edit(@PathVariable long id, @ModelAttribute("bookForm") AddBookForm form, BindingResult errors, Model model) {
+        model.addAttribute("bookId", id);
+        validate(form, errors);
+        if (errors.hasErrors()) {
+            return "book-form";
+        }
+        try {
+            Book book = catalog.update(id, form.getTitle(), form.getAuthor(), form.getPubYear());
+            log.info("Book updated from form id={} title='{}'", book.id(), book.title());
+        } catch (ValidationException e) {
+            errors.reject("error.book", new Object[]{e.getMessage()}, e.getMessage());
+            return "book-form";
+        }
+        return "redirect:/books/" + id;
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/{id}/delete")
+    public String delete(@PathVariable long id) {
+        catalog.delete(id);
+        log.info("Book deleted from form id={}", id);
+        return "redirect:/books";
+    }
+
+    private static void validate(AddBookForm form, BindingResult errors) {
         if (form.getTitle() == null || form.getTitle().isBlank()) {
             errors.rejectValue("title", "error.required");
         }
@@ -92,19 +151,6 @@ public class BooksController {
                 errors.rejectValue("pubYear", "error.year");
             }
         }
-        if (errors.hasErrors()) {
-            return "book-form";
-        }
-        Book book;
-        try {
-            book = catalog.add(form.getTitle(), form.getAuthor(), form.getPubYear());
-            log.info("Book created from form id={} title='{}'", book.id(), book.title());
-        } catch (ValidationException e) {
-            errors.reject("error.book", new Object[]{e.getMessage()}, e.getMessage());
-            return "book-form";
-        }
-        flash.addFlashAttribute("mailStatus", notify(book));
-        return "redirect:/books";
     }
 
     private String notify(Book book) {

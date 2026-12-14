@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security" th:lang="${#locale.language}">
 <head th:replace="~{fragments/header :: head(${book.title})}">
   <meta charset="UTF-8">
   <title>Книга</title>
@@ -9,6 +9,12 @@
 
 <h1 th:text="${book.title}">Кобзар</h1>
 <p class="muted" th:text="|${book.author}, ${book.pubYear}|">Тарас Шевченко, 1840</p>
+<div class="pager" sec:authorize="hasRole('ADMIN')">
+  <a th:href="@{/books/{id}/edit(id=${book.id})}" th:text="#{book.edit}">Редагувати</a>
+  <form method="post" th:action="@{/books/{id}/delete(id=${book.id})}" class="inline">
+    <button th:text="#{book.delete}">Видалити книгу</button>
+  </form>
+</div>
 
 <p class="error" th:if="${error}" th:text="#{__${error}__}"></p>
 
@@ -18,7 +24,7 @@
 <div class="comment" th:each="cm : ${comments.items}">
   <b th:text="${cm.author}">Dima</b>
   <span class="muted" th:text="${#temporals.format(cm.createdAt.atZone(zone), 'yyyy-MM-dd HH:mm')}">2025-01-01 12:00</span>
-  <form method="post" th:action="@{/comments}" class="inline">
+  <form method="post" th:action="@{/comments}" class="inline" sec:authorize="hasRole('ADMIN')">
     <input type="hidden" name="bookId" th:value="${book.id}">
     <input type="hidden" name="commentId" th:value="${cm.id}">
     <input type="hidden" name="_method" value="delete">
@@ -37,7 +43,7 @@
 <h3 th:text="#{comments.add}">Залишити відгук</h3>
 <form method="post" th:action="@{/comments}" class="stack">
   <input type="hidden" name="bookId" th:value="${book.id}">
-  <input name="author" th:placeholder="#{comments.author}" maxlength="64" required>
+  <span class="muted" th:text="#{comments.as(${#authentication.name})}">Ви пишете як admin</span>
   <textarea name="text" th:placeholder="#{comments.text}" maxlength="1000" required></textarea>
   <button th:text="#{comments.send}">Надіслати</button>
 </form>

@@ -41,6 +41,12 @@ public class BookEntity {
         this.pubYear = pubYear;
     }
 
+    public void update(String title, String author, Integer pubYear) {
+        this.title = title;
+        this.author = author;
+        this.pubYear = pubYear;
+    }
+
     public Long getId() {
         return id;
     }

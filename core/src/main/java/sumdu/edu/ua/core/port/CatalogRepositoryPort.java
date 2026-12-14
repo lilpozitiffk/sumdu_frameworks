@@ -12,4 +12,8 @@ public interface CatalogRepositoryPort {
     Optional<Book> findById(long id);
 
     Book add(String title, String author, int pubYear);
+
+    Optional<Book> update(long id, String title, String author, int pubYear);
+
+    boolean delete(long id);
 }

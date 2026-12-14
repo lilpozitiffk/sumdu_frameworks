@@ -38,11 +38,30 @@ public class CatalogService {
     public Book add(String title, String author, Integer pubYear) {
         String t = required(title, "title", 255);
         String a = required(author, "author", 255);
+        return books.add(t, a, year(pubYear));
+    }
+
+    public Book update(long id, String title, String author, Integer pubYear) {
+        positiveId(id, "book id");
+        String t = required(title, "title", 255);
+        String a = required(author, "author", 255);
+        return books.update(id, t, a, year(pubYear))
+                .orElseThrow(() -> new NotFoundException("book " + id + " not found"));
+    }
+
+    public void delete(long id) {
+        positiveId(id, "book id");
+        if (!books.delete(id)) {
+            throw new NotFoundException("book " + id + " not found");
+        }
+    }
+
+    private static int year(Integer pubYear) {
         int maxYear = Year.now().getValue() + 1;
         if (pubYear == null || pubYear < 1 || pubYear > maxYear) {
             throw new ValidationException("pubYear must be between 1 and " + maxYear);
         }
-        return books.add(t, a, pubYear);
+        return pubYear;
     }
 
     static String required(String value, String name, int max) {

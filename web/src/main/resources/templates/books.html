@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security" th:lang="${#locale.language}">
 <head th:replace="~{fragments/header :: head(#{books.title})}">
   <meta charset="UTF-8">
   <title>Каталог книг</title>
@@ -51,7 +51,7 @@
      th:href="@{/books(q=${q},sort=${sort},size=${size},page=${books.page + 1})}" th:text="#{pager.next}">наступна →</a>
 </div>
 
-<p><a th:href="@{/books/add}" th:text="#{nav.add}">Додати книгу</a></p>
+<p sec:authorize="hasRole('ADMIN')"><a th:href="@{/books/add}" th:text="#{nav.add}">Додати книгу</a></p>
 <p class="muted">JSON API: <a th:href="@{/api/books}">/api/books</a></p>
 
 <footer th:replace="~{fragments/header :: footer}"></footer>

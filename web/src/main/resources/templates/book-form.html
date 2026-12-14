@@ -1,15 +1,15 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments/header :: head(#{form.header})}">
+<head th:replace="~{fragments/header :: head(${bookId} ? #{form.editHeader} : #{form.header})}">
   <meta charset="UTF-8">
   <title>Нова книга</title>
 </head>
 <body>
 <header th:replace="~{fragments/header :: header}"></header>
 
-<h1 th:text="#{form.header}">Нова книга</h1>
+<h1 th:text="${bookId} ? #{form.editHeader} : #{form.header}">Нова книга</h1>
 
-<form th:action="@{/books/add}" th:object="${bookForm}" method="post" class="stack">
+<form th:action="${bookId} ? @{/books/{id}/edit(id=${bookId})} : @{/books/add}" th:object="${bookForm}" method="post" class="stack">
   <div class="error" th:if="${#fields.hasGlobalErrors()}" th:errors="*{global}"></div>
 
   <label for="title" th:text="#{book.title}">Назва</label>
@@ -24,7 +24,7 @@
   <input type="text" inputmode="numeric" th:field="*{pubYear}">
   <div class="error" th:if="${#fields.hasErrors('pubYear')}" th:errors="*{pubYear}"></div>
 
-  <button type="submit" th:text="#{form.add}">Додати</button>
+  <button type="submit" th:text="${bookId} ? #{form.save} : #{form.add}">Додати</button>
 </form>
 
 <p><a th:href="@{/books}" th:text="#{form.back}">Назад до списку</a></p>
