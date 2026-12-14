@@ -7,9 +7,12 @@ import sumdu.edu.ua.core.domain.Comment;
 import sumdu.edu.ua.core.domain.Page;
 import sumdu.edu.ua.core.domain.PageRequest;
 import sumdu.edu.ua.core.domain.UserComment;
-import sumdu.edu.ua.core.exception.BusinessRuleException;
 import sumdu.edu.ua.core.exception.NotFoundException;
 import sumdu.edu.ua.core.exception.ValidationException;
+import sumdu.edu.ua.core.exceptions.BookNotFoundException;
+import sumdu.edu.ua.core.exceptions.CommentTooOldException;
+import sumdu.edu.ua.core.exceptions.InvalidCommentDeleteException;
+import sumdu.edu.ua.core.exceptions.InvalidCommentTextException;
 import sumdu.edu.ua.core.port.CatalogRepositoryPort;
 import sumdu.edu.ua.core.port.CommentRepositoryPort;
 import sumdu.edu.ua.core.service.CommentService;
@@ -26,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class CommentServiceTest {
+class CommentServiceRulesTest {
     static final Instant NOW = Instant.parse("2026-12-13T12:00:00Z");
 
     final List<Comment> stored = new ArrayList<>();
@@ -101,14 +104,14 @@ class CommentServiceTest {
     @Test
     void refusesToDeleteCommentOlderThan24Hours() {
         stored.add(new Comment(11, 1, "a", "t", NOW.minus(Duration.ofHours(25))));
-        assertThrows(BusinessRuleException.class, () -> service.delete(1, 11));
+        assertThrows(CommentTooOldException.class, () -> service.delete(1, 11));
         assertEquals(1, stored.size());
     }
 
     @Test
     void refusesToDeleteCommentOf24HoursAndOneMinute() {
         stored.add(new Comment(12, 1, "a", "t", NOW.minus(Duration.ofHours(24).plusMinutes(1))));
-        assertThrows(BusinessRuleException.class, () -> service.delete(1, 12));
+        assertThrows(CommentTooOldException.class, () -> service.delete(1, 12));
     }
 
     @Test
@@ -125,13 +128,47 @@ class CommentServiceTest {
 
     @Test
     void commentForMissingBookIsNotFound() {
-        assertThrows(NotFoundException.class, () -> service.add(2, "author", "text"));
+        assertThrows(BookNotFoundException.class, () -> service.add(2, "author", "text"));
     }
 
     @Test
     void rejectsNonPositiveIds() {
         assertThrows(ValidationException.class, () -> service.add(0, "Dima", "text"));
         assertThrows(ValidationException.class, () -> service.list(-1, 0, 10));
-        assertThrows(ValidationException.class, () -> service.delete(1, 0));
+        assertThrows(InvalidCommentDeleteException.class, () -> service.delete(1, 0));
+    }
+
+    @Test
+    void deleteOnMissingBookIsBookNotFound() {
+        assertThrows(BookNotFoundException.class, () -> service.delete(2, 1));
+    }
+
+    @Test
+    void forgedCreatedAtDoesNotBypassRule() {
+        stored.add(new Comment(13, 1, "a", "t", NOW.minus(Duration.ofHours(30))));
+        assertThrows(CommentTooOldException.class, () -> service.delete(1, 13, NOW.minus(Duration.ofHours(1))));
+        assertEquals(1, stored.size());
+    }
+
+    @Test
+    void deleteWithCreatedAtRemovesFreshComment() {
+        stored.add(new Comment(14, 1, "a", "t", NOW.minus(Duration.ofHours(2))));
+        service.delete(1, 14, NOW.minus(Duration.ofHours(2)));
+        assertTrue(stored.isEmpty());
+    }
+
+    @Test
+    void forbiddenWordsAreRejected() {
+        InvalidCommentTextException e = assertThrows(InvalidCommentTextException.class,
+                () -> service.add(1, "author", "Це СПАМ, не читайте"));
+        assertTrue(e.getMessage().contains("спам"));
+        assertThrows(InvalidCommentTextException.class, () -> service.add(1, "author", "best casino!"));
+        assertTrue(stored.isEmpty());
+    }
+
+    @Test
+    void wordsThatOnlyContainForbiddenPartArePassed() {
+        service.add(1, "author", "Спамер у сюжеті, а казинова сцена найкраща");
+        assertEquals(1, stored.size());
     }
 }
