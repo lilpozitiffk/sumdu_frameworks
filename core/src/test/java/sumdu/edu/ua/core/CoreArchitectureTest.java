@@ -24,6 +24,15 @@ class CoreArchitectureTest {
     }
 
     @Test
+    void coreDoesNotDependOnJpa() {
+        noClasses().that().resideInAPackage("..core..")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage("jakarta.persistence..", "org.hibernate..")
+                .because("JPA entities live in the persistence module")
+                .check(CORE);
+    }
+
+    @Test
     void coreDoesNotDependOnOuterLayers() {
         noClasses().that().resideInAPackage("..core..")
                 .should().dependOnClassesThat()

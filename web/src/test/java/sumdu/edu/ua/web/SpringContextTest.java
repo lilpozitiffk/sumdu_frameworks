@@ -8,8 +8,12 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.web.servlet.DispatcherServlet;
 import sumdu.edu.ua.core.port.CatalogRepositoryPort;
 import sumdu.edu.ua.core.port.CommentRepositoryPort;
+import sumdu.edu.ua.core.port.UserRepositoryPort;
 import sumdu.edu.ua.core.service.CatalogService;
 import sumdu.edu.ua.core.service.CommentService;
+import sumdu.edu.ua.core.service.UserService;
+import org.flywaydb.core.Flyway;
+import org.springframework.util.ClassUtils;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.i18n.CookieLocaleResolver;
 import sumdu.edu.ua.web.config.LanguageConfig;
@@ -17,6 +21,7 @@ import sumdu.edu.ua.web.config.WebConfig;
 import sumdu.edu.ua.web.controller.BooksApiController;
 import sumdu.edu.ua.web.controller.BooksController;
 import sumdu.edu.ua.web.controller.CommentsController;
+import sumdu.edu.ua.web.controller.UserController;
 import sumdu.edu.ua.web.mail.EmailTemplateProcessor;
 import sumdu.edu.ua.web.mail.MailService;
 
@@ -33,8 +38,14 @@ class SpringContextTest {
 
     @Test
     void allApplicationBeansAreCreated() {
-        assertThat(context.getBean(CatalogRepositoryPort.class).getClass().getSimpleName()).isEqualTo("JdbcBookRepository");
-        assertThat(context.getBean(CommentRepositoryPort.class).getClass().getSimpleName()).isEqualTo("JdbcCommentRepository");
+        assertThat(ClassUtils.getUserClass(context.getBean(CatalogRepositoryPort.class)).getSimpleName())
+                .isEqualTo("JpaCatalogRepositoryAdapter");
+        assertThat(ClassUtils.getUserClass(context.getBean(CommentRepositoryPort.class)).getSimpleName())
+                .isEqualTo("JpaCommentRepositoryAdapter");
+        assertThat(ClassUtils.getUserClass(context.getBean(UserRepositoryPort.class)).getSimpleName())
+                .isEqualTo("JpaUserRepositoryAdapter");
+        assertThat(context.getBean(UserService.class)).isNotNull();
+        assertThat(context.getBean(UserController.class)).isNotNull();
         assertThat(context.getBean(CatalogService.class)).isNotNull();
         assertThat(context.getBean(CommentService.class)).isNotNull();
         assertThat(context.getBean(BooksApiController.class)).isNotNull();
@@ -63,5 +74,13 @@ class SpringContextTest {
     void beansAreSingletonsAndConfiguredFromProperties() {
         assertThat(context.getBean(CatalogService.class)).isSameAs(context.getBean(CatalogService.class));
         assertThat(context.getBean(Clock.class).getZone()).isEqualTo(ZoneId.of("UTC"));
+    }
+
+    @Test
+    void flywayMigratedDatabaseOnStartup() {
+        var info = context.getBean(Flyway.class).info();
+        assertThat(info.applied()).extracting(m -> m.getScript())
+                .containsExactly("V1__init.sql", "V2__users.sql", "V3__demo_data.sql");
+        assertThat(info.pending()).isEmpty();
     }
 }

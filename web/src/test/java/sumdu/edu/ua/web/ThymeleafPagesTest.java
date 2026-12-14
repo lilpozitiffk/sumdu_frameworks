@@ -116,7 +116,7 @@ class ThymeleafPagesTest {
                 .andExpect(view().name("book"))
                 .andExpect(content().string(containsString("Залишити відгук")))
                 .andExpect(content().string(containsString("class=\"topbar\"")))
-                .andExpect(content().string(containsString("Лабораторна робота 7")));
+                .andExpect(content().string(containsString("Лабораторна робота 8")));
     }
 
     @Test
