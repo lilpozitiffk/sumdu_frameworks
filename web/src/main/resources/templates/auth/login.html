@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments/header :: head(#{login.title})}">
+  <meta charset="UTF-8">
+  <title>Вхід</title>
+</head>
+<body>
+<header th:replace="~{fragments/header :: header}"></header>
+
+<h1 th:text="#{login.title}">Вхід</h1>
+<p class="error" th:if="${param.error}" th:text="#{login.error}">Невірне імʼя або пароль</p>
+<p class="ok" th:if="${param.logout}" th:text="#{login.logout}">Ви вийшли із системи</p>
+<p class="ok" th:if="${param.registered}" th:text="#{login.registered}">Обліковий запис створено</p>
+<p class="error" th:if="${param.unconfirmed}" th:text="#{login.unconfirmed}">Пошту ще не підтверджено</p>
+
+<form method="post" th:action="@{/login}" class="stack">
+  <label><span th:text="#{login.username}">Імʼя користувача</span>
+    <input name="username" autocomplete="username" required autofocus></label>
+  <label><span th:text="#{login.password}">Пароль</span>
+    <input type="password" name="password" autocomplete="current-password" required></label>
+  <button th:text="#{login.submit}">Увійти</button>
+</form>
+<p><span th:text="#{login.noAccount}">Немає облікового запису?</span>
+  <a th:href="@{/register}" th:text="#{nav.register}">Реєстрація</a></p>
+
+<footer th:replace="~{fragments/header :: footer}"></footer>
+</body>
+</html>

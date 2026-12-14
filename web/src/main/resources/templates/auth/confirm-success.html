@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments/header :: head(#{confirm.title})}">
+  <meta charset="UTF-8">
+  <title>Підтвердження пошти</title>
+</head>
+<body>
+<header th:replace="~{fragments/header :: header}"></header>
+
+<h1 th:text="#{confirm.title}">Підтвердження пошти</h1>
+<p class="ok" th:text="#{confirm.success}">Пошту підтверджено, тепер можна увійти</p>
+<p><a th:href="@{/login}" th:text="#{confirm.toLogin}">Перейти до входу</a></p>
+
+<footer th:replace="~{fragments/header :: footer}"></footer>
+</body>
+</html>

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:fragment="head(title)">
   <meta charset="UTF-8">
   <title th:text="${title}">Каталог книг</title>
@@ -8,12 +8,22 @@
 <body>
 
 <header th:fragment="header" class="topbar">
-  <a th:href="@{/books}" th:text="#{nav.books}">Книги</a>
-  <a th:href="@{/books/add}" th:text="#{nav.add}">Додати книгу</a>
-  <a th:href="@{/users}" th:text="#{nav.users}">Користувачі</a>
+  <a th:href="@{/books}" th:text="#{nav.books}" sec:authorize="isAuthenticated()">Книги</a>
+  <a th:href="@{/books/add}" th:text="#{nav.add}" sec:authorize="hasRole('ADMIN')">Додати книгу</a>
+  <a th:href="@{/users}" th:text="#{nav.users}" sec:authorize="isAuthenticated()">Користувачі</a>
   <span class="lang">
     <a th:href="@{${currentUrl}(lang='uk')}" th:classappend="${#locale.language == 'uk'} ? 'active'">UA</a>
     <a th:href="@{${currentUrl}(lang='en')}" th:classappend="${#locale.language == 'en'} ? 'active'">EN</a>
+  </span>
+  <span class="who" sec:authorize="isAuthenticated()">
+    <b sec:authentication="name">admin</b>
+    <form method="post" th:action="@{/logout}" class="inline">
+      <button th:text="#{nav.logout}">Вийти</button>
+    </form>
+  </span>
+  <span class="who" sec:authorize="isAnonymous()">
+    <a th:href="@{/login}" th:text="#{nav.login}">Увійти</a>
+    <a th:href="@{/register}" th:text="#{nav.register}">Реєстрація</a>
   </span>
 </header>
 

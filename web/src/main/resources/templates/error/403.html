@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments/header :: head(#{denied.title})}">
+  <meta charset="UTF-8">
+  <title>Доступ заборонено</title>
+</head>
+<body>
+<header th:replace="~{fragments/header :: header}"></header>
+
+<h1 th:text="#{denied.title}">Доступ заборонено</h1>
+<p th:text="#{denied.text}">У вас немає прав на цю дію.</p>
+<p><a th:href="@{/books}" th:text="#{denied.back}">До каталогу</a></p>
+
+<footer th:replace="~{fragments/header :: footer}"></footer>
+</body>
+</html>

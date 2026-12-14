@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments/header :: head(#{register.title})}">
+  <meta charset="UTF-8">
+  <title>Реєстрація</title>
+</head>
+<body>
+<header th:replace="~{fragments/header :: header}"></header>
+
+<h1 th:text="#{register.title}">Реєстрація</h1>
+
+<form method="post" th:action="@{/register}" th:object="${registerForm}" class="stack">
+  <label><span th:text="#{register.username}">Імʼя користувача</span>
+    <input th:field="*{username}" autocomplete="username" required></label>
+  <span class="field-error" th:if="${#fields.hasErrors('username')}" th:errors="*{username}"></span>
+  <label><span th:text="#{register.email}">Електронна пошта</span>
+    <input type="email" th:field="*{email}" autocomplete="email" required></label>
+  <span class="field-error" th:if="${#fields.hasErrors('email')}" th:errors="*{email}"></span>
+  <label><span th:text="#{register.password}">Пароль</span>
+    <input type="password" th:field="*{password}" autocomplete="new-password" required></label>
+  <span class="field-error" th:if="${#fields.hasErrors('password')}" th:errors="*{password}"></span>
+  <label><span th:text="#{register.confirm}">Повторіть пароль</span>
+    <input type="password" th:field="*{confirm}" autocomplete="new-password" required></label>
+  <span class="field-error" th:if="${#fields.hasErrors('confirm')}" th:errors="*{confirm}"></span>
+  <button th:text="#{register.submit}">Зареєструватися</button>
+</form>
+<p><span th:text="#{register.haveAccount}">Вже є обліковий запис?</span>
+  <a th:href="@{/login}" th:text="#{nav.login}">Увійти</a></p>
+
+<footer th:replace="~{fragments/header :: footer}"></footer>
+</body>
+</html>
