@@ -1,137 +1,129 @@
-# Лабораторна робота 10. Обробка винятків, AOP і тестування у Spring Boot
+# Комплексна лабораторна робота. Розгортання багатомодульного Spring Boot-застосунку на Render
 
-Каталог книг із лабораторної 9. Додано власні винятки ядра для видалення відгуку, глобальний обробник винятків
-для REST, окремий обробник для HTML-сторінок, логування і вимірювання часу сервісів через AOP,
-модульні тести ядра на Mockito та інтеграційний тест веб-шару з MockMvc.
-Реєстрація з підтвердженням пошти (`/confirm`, міграція V4) прийшла з лабораторної 9 без змін.
+Каталог книг із лабораторних 5–10, підготовлений до роботи в хмарі: база PostgreSQL, налаштування зі змінних
+середовища, Docker-образ, автоматична збірка й тести в GitHub Actions, моніторинг через Spring Boot Actuator,
+листи через HTTP API Resend. Цільовий рівень оцінювання: 30 балів (ЛР9–10 + Actuator).
 
 ## Середовище
 
-- JDK 21 (перевірено на Temurin 21.0.13), Maven 3.9+
-- Spring Boot 3.3.4, Spring AOP (AspectJ 1.9.22), Spring Security 6.3.3, Thymeleaf
-- Spring Data JPA, Flyway, H2
-- JUnit 5, Mockito 5.11, AssertJ, MockMvc, spring-security-test, ArchUnit 1.3.0
+- JDK 21 (перевірено на Temurin 21.0.13), Maven 3.9+, Docker
+- Spring Boot 3.5.16 (Spring MVC, Thymeleaf, FreeMarker, Security, Data JPA, AOP, Actuator)
+- PostgreSQL 16+ (локально та на Render), Flyway 11 з модулем `flyway-database-postgresql`
+- Тести: JUnit 5, Mockito, MockMvc, spring-security-test, ArchUnit, H2 в пам'яті
 
-## Структура змін
+## Структура модулів
 
 ```
-core/   exceptions/InvalidCommentDeleteException   некоректні id або немає createdAt -> 400
-        exceptions/CommentTooOldException          відгук старший за 24 години -> 400
-        exceptions/BookNotFoundException           книги немає -> 404
-        exceptions/InvalidCommentTextException     заборонене слово у відгуку -> 400 (+20%)
-        service/CommentService                     + delete(bookId, commentId, createdAt), checkWords(text)
-web/    error/GlobalApiExceptionHandler            нові винятки ядра -> {"error": "..."}
-        error/HtmlExceptionHandler                 сторінки 404 і помилки для браузера (+20%)
-        error/ApiExceptionHandler                  невідома адреса: браузеру сторінка 404, API -> JSON (+20%)
-        aop/CommentServiceLoggingAspect            лог виклику CommentService.delete
-        aop/ServiceTimingAspect                    час усіх методів core.service (+20%)
-        controller/CommentsController              POST /comments/delete
-        templates/error/404.html, error/error.html
+mpf-labs-parent (pom.xml, packaging pom)
+├── core          домен, порти, сервіси; без Spring і без бази
+├── persistence   JPA-сутності, репозиторії Spring Data, адаптери портів, міграції Flyway (db/migration)
+└── web           Spring Boot: контролери, шаблони, безпека, листи, Actuator; збирається у web/target/web.jar
+Dockerfile        двоетапна збірка образу
+.github/workflows/ci.yml   GitHub Actions
 ```
 
-## Винятки ядра
+Залежності модулів: `web → persistence → core`, `web → core`. Команда `mvn -pl web -am package` збирає `web`
+і все, від чого він залежить (`-am`, also make).
 
-Усі нові винятки лежать у пакеті `sumdu.edu.ua.core.exceptions` і успадковують `RuntimeException`:
-їх не треба оголошувати в `throws`, вони вільно проходять крізь сервіс, аспект і контролер до обробника.
-Ядро не знає про HTTP: воно лише називає причину помилки, а код відповіді обирає веб-шар.
+## Що змінено порівняно з лабораторною 10
 
-`CommentService.delete(long bookId, long commentId, Instant createdAt)` перевіряє дані в такому порядку:
+| Файл | Зміна |
+|---|---|
+| `pom.xml` | Spring Boot 3.3.4 → 3.5.16 (гілка 3.3 більше не отримує виправлень безпеки) |
+| `persistence/pom.xml` | драйвер `postgresql` (runtime), `flyway-database-postgresql`; H2 лише для тестів |
+| `web/pom.xml` | `jar` замість `war`; `spring-boot-starter-actuator`; ціль `build-info`; прибрано `spring-boot-starter-mail` і GreenMail |
+| `application.properties` | база, порт, адреса сайту, пошта й пароль адміністратора зі змінних середовища; `ddl-auto=validate`; без SQL у лозі; Actuator |
+| `V3__demo_data.sql` | `dateadd(...)` (лише H2) → `current_timestamp - interval '2' day` (стандартний SQL) |
+| `CommentRepository` | фільтри пошуку відгуків без `:param is null` — PostgreSQL не визначав тип параметра |
+| `MailService` | листи через HTTP API Resend замість SMTP |
+| `SecurityConfig` | `/actuator/health` і `/actuator/info` відкриті, решта Actuator лише ADMIN; прибрано H2 Console |
+| `AdminPasswordInitializer` | пароль `admin` зі змінної `APP_ADMIN_PASSWORD` |
+| `StartupReport` | у лозі адреса з `APP_BASE_URL`, а не `localhost` |
+| `Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml` | нові |
 
-1. `bookId <= 0` або `commentId <= 0` → запис у лог `Invalid delete request: bookId=..., commentId=...`
-   і `InvalidCommentDeleteException("Некоректний ідентифікатор книги або коментаря")`;
-2. `createdAt == null` → `InvalidCommentDeleteException("Не вказано час створення коментаря")`;
-3. від `createdAt` минуло понад 24 години → `CommentTooOldException("Коментар створено більше ніж 24 години тому і не може бути видалений")`;
-4. відгук шукається в базі: якщо книги немає → `BookNotFoundException`;
-5. правило 24 годин перевіряється ще раз за часом із бази, бо `createdAt` надсилає клієнт і його можна підробити;
-6. лише після цього `repo.delete(bookId, commentId)`.
+## Конфігурація (змінні середовища)
 
-Ядро не залежить від Spring і SLF4J (це перевіряє ArchUnit), тому для логування в `CommentService`
-використано `System.Logger` із самої Java. Spring Boot переспрямовує його в загальний лог застосунку.
+| Змінна | Властивість | За замовчуванням (локально) | На Render |
+|---|---|---|---|
+| `PORT` | `server.port` | `8080` | задає сам Render |
+| `SPRING_DATASOURCE_URL` | `spring.datasource.url` | `jdbc:postgresql://localhost:5432/mpf_labs` | Internal URL у форматі JDBC |
+| `SPRING_DATASOURCE_USERNAME` | `spring.datasource.username` | `mpf_user` | користувач бази Render |
+| `SPRING_DATASOURCE_PASSWORD` | `spring.datasource.password` | `mpf_pass` | пароль бази Render |
+| `APP_BASE_URL` | `app.base-url` | `http://localhost:8080` | `https://<сервіс>.onrender.com` |
+| `APP_ADMIN_PASSWORD` | `app.admin.password` | порожньо (пароль з V3) | новий пароль адміністратора |
+| `RESEND_API_KEY` | `mail.resend.api-key` | порожньо (листи не надсилаються) | ключ Resend |
+| `MAIL_FROM` | `mail.resend.from` | `Book App <onboarding@resend.dev>` | можна не задавати |
+| `APP_MAIL_ADMIN` | `app.mail.admin` | порожньо | пошта для листа про нову книгу |
+| `JAVA_OPTS` | параметри JVM | `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC` | можна не задавати |
 
-Правило 24 годин тепер одне для всіх шляхів: і `DELETE /api/books/{id}/comments/{cid}`, і форма на сторінці
-книги відповідають 400 (у ЛР5–ЛР9 тут був 409).
+Запис `${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/mpf_labs}` означає: значення змінної середовища,
+а якщо її немає, то значення після двокрапки. Паролів і ключів у репозиторії немає.
 
-## Обробники винятків
+Render видає адресу бази у вигляді `postgresql://user:password@host/database`. Для Spring її треба переписати:
+`SPRING_DATASOURCE_URL=jdbc:postgresql://host:5432/database`, а користувача й пароль задати окремими змінними.
 
-| Виняток | Код | Тіло |
+## Локальний запуск
+
+Одноразово створити базу (PostgreSQL на порту 5432):
+
+```
+psql -U postgres -c "create role mpf_user login password 'mpf_pass'" -c "create database mpf_labs owner mpf_user"
+```
+
+Збірка і запуск:
+
+```
+mvn clean package -pl web -am
+java -jar web/target/web.jar
+```
+
+Відкрити http://localhost:8080. Користувачі з міграції V3: `admin`, `olena`, `taras`, пароль `password`.
+Під час першого запуску Flyway застосовує V1–V4, Hibernate перевіряє (`validate`), що сутності відповідають таблицям.
+
+## Docker
+
+```
+docker build -t mpf-labs-web .
+docker run -p 8080:8080 \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://host.docker.internal:5432/mpf_labs \
+  -e SPRING_DATASOURCE_USERNAME=mpf_user -e SPRING_DATASOURCE_PASSWORD=mpf_pass \
+  mpf-labs-web
+```
+
+`host.docker.internal` — адреса комп'ютера з контейнера в Docker Desktop: `localhost` усередині контейнера
+означав би сам контейнер.
+
+Образ двоетапний: у першому етапі `maven:3.9-eclipse-temurin-21` виконує `mvn -B -pl web -am package -DskipTests`,
+у другому `eclipse-temurin:21-jre` отримує лише `web.jar`. Застосунок працює від користувача `app`, не від root.
+
+## Render
+
+1. PostgreSQL (Free), назва бази `mpf_labs`. Застосунок використовує Internal Database URL.
+2. Web Service: репозиторій GitHub, гілка `deploy`, Language `Docker`, Dockerfile Path `./Dockerfile`,
+   Health Check Path `/actuator/health`, змінні з таблиці вище.
+3. У лозі запуску: `Successfully applied 4 migrations`, `Started AppInit`, без помилок Hibernate.
+
+## GitHub Actions
+
+`.github/workflows/ci.yml`:
+
+- `build` — на кожен push у `main` і `predeploy` та на Pull Request у `main`: JDK 21, `mvn -B clean verify`
+  (усі тести всіх модулів і збірка `web.jar`), jar зберігається як артефакт запуску;
+- `promote` — лише після успішного `build` на гілці `predeploy`: гілка `deploy` переводиться на той самий коміт.
+  Render стежить за `deploy`, тож на сервер потрапляє лише код, що пройшов тести.
+
+Тести використовують H2 в пам'яті (`web/src/test/resources/config/application.properties`), тому PostgreSQL у CI не потрібна.
+
+## Actuator
+
+| Адреса | Доступ | Відповідь |
 |---|---|---|
-| `InvalidCommentDeleteException` | 400 | `{"error": "Некоректний ідентифікатор книги або коментаря"}` |
-| `CommentTooOldException` | 400 | `{"error": "Коментар створено більше ніж 24 години тому і не може бути видалений"}` |
-| `InvalidCommentTextException` | 400 | `{"error": "Відгук містить заборонене слово: ..."}` |
-| `BookNotFoundException` | 404 | `{"error": "Книгу з id=99 не знайдено"}` |
+| `/actuator/health` | усі | `{"status":"UP"}`, деталі приховано (`show-details=never`) |
+| `/actuator/info` | усі | назва застосунку, версія й час збірки, версія Java |
+| `/actuator/metrics` | ADMIN | список метрик: `http.server.requests`, `hikaricp.connections`, `jvm.memory.used`, `process.uptime`… |
+| інші (`env`, `beans`…) | — | не відкриті (404) |
 
-`GlobalApiExceptionHandler` (`@RestControllerAdvice`) пише в лог рядок `POST /comments/delete -> 400 CommentTooOldException: ...`.
-У проєкті вже був `ApiExceptionHandler` із ЛР5 з обробником `Exception`. Spring перебирає `@ControllerAdvice`
-по черзі, тому новий обробник отримав `@Order(HIGHEST_PRECEDENCE + 1)` і перевіряється раніше.
-
-`HtmlExceptionHandler` (`@ControllerAdvice`, +20%) працює лише для сторінок `BooksController` і `UserController`:
-
-- `GET /books/999` у браузері → власна сторінка «Сторінку не знайдено» з кодом 404;
-- `GET /books/abc` → сторінка помилки з кодом 400;
-- форма `POST` над книгою, якої вже немає → редирект на `/books` із повідомленням;
-- JSON-клієнт на тих самих адресах отримує, як і раніше, JSON `ApiError`.
-
-Для `GET` сторінка показується без редиректу навмисно: після редиректу браузер отримав би 302 і 200,
-і код 404 загубився б.
-
-## Видалення відгуку
-
-`POST /comments/delete` з параметрами `bookId`, `commentId`, `createdAt` (ISO-8601, наприклад `2026-12-13T10:15:30Z`).
-Успіх → редирект на `/books/{bookId}`. Видаляти відгуки може лише ADMIN (правило в `SecurityConfig` і `@PreAuthorize`).
-Кнопка «видалити» на сторінці книги є лише в адміністратора і лише в тих відгуків, яким менше 24 годин.
-
-## AOP
-
-`spring-boot-starter-aop` у `web/pom.xml`. Spring створює проксі навколо бінів сервісів, і кожен виклик спершу
-проходить крізь аспекти, а код сервісу про них не знає.
-
-- `CommentServiceLoggingAspect`: `@Around("execution(* sumdu.edu.ua.core.service.CommentService.delete(..))")`
-  пише `Calling CommentService.delete(bookId=1, commentId=1)`, потім `... finished in 33 ms` або
-  `... failed in 0 ms: <повідомлення>` і передає виняток далі.
-- `ServiceTimingAspect` (+20%): `@Around("execution(* sumdu.edu.ua.core.service..*(..))")` пише час кожного методу
-  `CatalogService`, `CommentService` і `UserService`; виклики довші за 500 мс позначаються як `warn`.
-
-Приклад логу під час перевірки (запуск `java -jar web/target/web.war`):
-
-```
-INFO  CommentServiceLoggingAspect - Calling CommentService.delete(bookId=-1, commentId=0)
-WARN  CommentService - Invalid delete request: bookId=-1, commentId=0
-INFO  ServiceTimingAspect - CommentService.delete took 0 ms
-WARN  CommentServiceLoggingAspect - CommentService.delete(bookId=-1, commentId=0) failed in 0 ms: Некоректний ідентифікатор книги або коментаря
-INFO  GlobalApiExceptionHandler - POST /comments/delete -> 400 InvalidCommentDeleteException: Некоректний ідентифікатор книги або коментаря
-INFO  CommentServiceLoggingAspect - Calling CommentService.delete(bookId=1, commentId=1)
-INFO  ServiceTimingAspect - CommentService.delete took 33 ms
-INFO  CommentServiceLoggingAspect - CommentService.delete(bookId=1, commentId=1) finished in 33 ms
-```
-
-## Додатково (+20%)
-
-- Ще один сервісний метод із перевіркою: `CommentService.checkWords` шукає заборонені слова (`спам`, `spam`, `казино`, `casino`)
-  як цілі слова без урахування регістру і кидає `InvalidCommentTextException`. Форма показує повідомлення на сторінці книги,
-  REST відповідає 400.
-- Аспект часу для всіх методів `core.service`.
-- Окремий `@ControllerAdvice` для HTML: сторінки 404 і помилки, редирект після невдалої форми.
-- Сторінка 404 і для будь-якої невідомої адреси: браузер (`Accept: text/html`) бачить шаблон `error/404`,
-  запити до `/api/` і клієнти без `text/html` отримують JSON, як раніше.
-- Додаткові тести: `AopLoggingTest`, `HtmlErrorPagesTest`, перевірка підробленого `createdAt`, заборонених слів.
-
-## Запуск
-
-```
-mvn clean install
-mvn -pl web spring-boot:run
-```
-
-або `java -jar web/target/web.war`, далі http://localhost:8080, вхід `admin` / `password`.
-
-Перевірка з консолі (потрібна сесія адміністратора і CSRF-токен, тому простіше через сторінку книги або Postman
-з Basic Auth для REST):
-
-```
-curl -i -u admin:password -X DELETE http://localhost:8080/api/books/1/comments/2      # 400, старий відгук
-curl -i -u admin:password -H "Content-Type: application/json" \
-     -d '{"text":"казино тут"}' http://localhost:8080/api/books/1/comments            # 400, заборонене слово
-```
+Гість отримує 401 на `/actuator/metrics`, USER — 403.
 
 ## Тести
 
@@ -139,28 +131,18 @@ curl -i -u admin:password -H "Content-Type: application/json" \
 mvn test
 ```
 
-126 тестів:
+135 тестів (126 з лабораторної 10 і 9 нових):
 
-- core 34:
-  - `CommentServiceTest` (6, Mockito): некоректні id і `verifyNoInteractions`, немає `createdAt`, відгук 48 годин,
-    валідні дані і `verify(repo).delete(10, 20)`, підроблений `createdAt`
-  - `CommentServiceRulesTest` (12), `CatalogServiceTest` (3), `UserServiceTest` (8), `CoreArchitectureTest` (5)
-- persistence 16: `JpaRepositoriesTest` (11), `PersistenceArchitectureTest` (5)
-- web 76:
-  - `CommentDeleteExceptionIT` (7): `@MockBean CommentService` кидає винятки → 400/404 і `$.error`;
-    успішне видалення → редирект; USER і запит без CSRF → 403
-  - `AopLoggingTest` (5): біни сервісів є проксі, рядки аспектів у лозі, 400 для заборонених слів через REST
-  - `HtmlErrorPagesTest` (6): сторінки 404 і 400, 404 для невідомої адреси, JSON для API-клієнта, редирект після форми
-  - `EmailConfirmationTest` (4, з лабораторної 9): лист із посиланням, `/confirm`, одноразовий код, унікальна пошта
-  - `SecurityTest` (16), `ThymeleafPagesTest` (13), `MvcEndpointsTest` (6), `SpringContextTest` (6),
-    `UserPagesTest` (5), `MailNotificationTest` (3), `MailFailureTest` (1), `WebArchitectureTest` (4)
+- core 35: `UserServiceTest` + зміна пароля
+- persistence 16
+- web 84: `ActuatorTest` (6), `AdminPasswordTest` (2); `EmailConfirmationTest`, `MailNotificationTest`, `MailFailureTest`
+  переписано на `FakeResend` — HTTP-сервер у тесті, що приймає запити замість API Resend
 
-Surefire за замовчуванням запускає лише класи `*Test`, `*Tests`, `*TestCase`, тому у `web/pom.xml` додано шаблон `*IT`.
+Крім тестів, застосунок перевірено на справжній PostgreSQL 16 і в Docker-контейнері з обмеженням пам'яті 512 МБ.
 
 ## Висновки
 
-Власні винятки ядра відокремлюють бізнес-правила від HTTP: сервіс повідомляє, що саме не так, а глобальні обробники
-перетворюють це на код і однаковий JSON. AOP прибирає з сервісів наскрізні задачі (логування, вимірювання часу):
-вони описані в окремих аспектах і застосовуються до бінів через проксі. Модульні тести на Mockito перевіряють
-сервіс без бази, а `verifyNoInteractions` показує, що некоректний запит навіть не дійшов до сховища.
-Інтеграційний тест із `@MockBean` перевіряє лише веб-шар: що виняток сервісу перетворюється на правильну відповідь.
+Застосунок, що працює в хмарі, відрізняється від локального насамперед конфігурацією: адреса бази, порт, паролі й ключі
+приходять зі змінних середовища, тож один і той самий образ запускається і на ноутбуці, і на Render.
+Flyway створює однакову схему на будь-якій порожній базі, а `ddl-auto=validate` зупиняє запуск, якщо код і схема розійшлися.
+Запуск на справжній PostgreSQL виявив дві помилки, яких H2 у тестах не помічав, тому перевірка на цільовій СУБД перед деплоєм обов'язкова.
