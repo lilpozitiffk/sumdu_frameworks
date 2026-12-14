@@ -28,6 +28,9 @@ public class StartupReport implements ApplicationRunner {
     @Value("${spring.application.name}")
     private String appName;
 
+    @Value("${app.base-url:http://localhost:8080}")
+    private String baseUrl;
+
     @Override
     public void run(ApplicationArguments args) {
         String[] own = Arrays.stream(context.getBeanDefinitionNames())
@@ -39,6 +42,6 @@ public class StartupReport implements ApplicationRunner {
                 .toArray(String[]::new);
         log.info("{}: {} beans in context, own beans: {}", appName, context.getBeanDefinitionCount(), String.join(", ", own));
         log.info("Settings: zone={}, catalog page size={}", props.zone(), props.catalog().pageSize());
-        log.info("Started at http://localhost:{}/books", env.getProperty("local.server.port"));
+        log.info("Started on port {}, open {}/books", env.getProperty("local.server.port"), baseUrl);
     }
 }
