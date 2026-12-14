@@ -5,8 +5,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import sumdu.edu.ua.core.port.CatalogRepositoryPort;
 import sumdu.edu.ua.core.port.CommentRepositoryPort;
+import sumdu.edu.ua.core.port.UserRepositoryPort;
 import sumdu.edu.ua.core.service.CatalogService;
 import sumdu.edu.ua.core.service.CommentService;
+import sumdu.edu.ua.core.service.UserService;
 
 import java.time.Clock;
 import java.time.ZoneId;
@@ -27,5 +29,10 @@ public class CoreConfig {
     @Bean
     public CommentService commentService(CommentRepositoryPort comments, CatalogRepositoryPort books, Clock clock) {
         return new CommentService(comments, books, clock);
+    }
+
+    @Bean
+    public UserService userService(UserRepositoryPort users, CommentRepositoryPort comments) {
+        return new UserService(users, comments);
     }
 }

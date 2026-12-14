@@ -10,6 +10,7 @@
 <header th:fragment="header" class="topbar">
   <a th:href="@{/books}" th:text="#{nav.books}">Книги</a>
   <a th:href="@{/books/add}" th:text="#{nav.add}">Додати книгу</a>
+  <a th:href="@{/users}" th:text="#{nav.users}">Користувачі</a>
   <span class="lang">
     <a th:href="@{${currentUrl}(lang='uk')}" th:classappend="${#locale.language == 'uk'} ? 'active'">UA</a>
     <a th:href="@{${currentUrl}(lang='en')}" th:classappend="${#locale.language == 'en'} ? 'active'">EN</a>

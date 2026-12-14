@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments/header :: head(#{user.comments.title(${username})})}"></head>
+<body>
+<header th:replace="~{fragments/header :: header}"></header>
+
+<h1 th:text="#{user.comments.title(${username})}">Коментарі користувача: olena</h1>
+<p class="muted" th:text="#{user.role(${role})}">Роль: USER</p>
+
+<p th:if="${comments.isEmpty()}" th:text="#{user.comments.empty}">Користувач ще не залишив коментарів.</p>
+
+<table th:unless="${comments.isEmpty()}">
+  <tr>
+    <th th:text="#{user.comments.date}">Дата</th>
+    <th th:text="#{user.comments.text}">Коментар</th>
+    <th th:text="#{user.comments.book}">Книга</th>
+  </tr>
+  <tr th:each="c : ${comments}">
+    <td th:text="${#temporals.format(c.createdAt.atZone(zone), 'yyyy-MM-dd HH:mm')}">2026-12-13 10:00</td>
+    <td th:text="${c.text}">Текст</td>
+    <td><a th:href="@{/books/{id}(id=${c.bookId})}" th:text="${c.bookTitle}">Spring in Action</a></td>
+  </tr>
+</table>
+
+<p><a th:href="@{/users}" th:text="#{user.back}">До списку користувачів</a></p>
+
+<footer th:replace="~{fragments/header :: footer}"></footer>
+</body>
+</html>
