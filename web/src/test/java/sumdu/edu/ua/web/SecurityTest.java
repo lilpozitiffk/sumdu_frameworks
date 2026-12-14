@@ -16,6 +16,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
+import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -82,7 +83,8 @@ class SecurityTest {
                 .andExpect(forwardedUrl("/403"));
         mvc.perform(post("/books/add").with(csrf()).param("title", "X").param("author", "Y").param("pubYear", "2000"))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/comments").with(csrf()).param("bookId", "1").param("commentId", "1").param("_method", "delete"))
+        mvc.perform(post("/comments/delete").with(csrf()).param("bookId", "1").param("commentId", "1")
+                        .param("createdAt", "2026-01-01T00:00:00Z"))
                 .andExpect(status().isForbidden());
     }
 
@@ -101,7 +103,7 @@ class SecurityTest {
                 .andExpect(content().string(containsString("Вийти")))
                 .andExpect(content().string(containsString("Ви пишете як olena")))
                 .andExpect(content().string(not(containsString("Додати книгу"))))
-                .andExpect(content().string(not(containsString("name=\"_method\""))));
+                .andExpect(content().string(not(containsString("action=\"/comments/delete\""))));
     }
 
     @Test
@@ -109,7 +111,7 @@ class SecurityTest {
     void adminSeesAddAndDeleteButtons() throws Exception {
         mvc.perform(get("/books/1").accept(MediaType.TEXT_HTML))
                 .andExpect(content().string(containsString("Додати книгу")))
-                .andExpect(content().string(containsString("name=\"_method\"")));
+                .andExpect(content().string(containsString("action=\"/comments/delete\"")));
         mvc.perform(get("/books/add").accept(MediaType.TEXT_HTML)).andExpect(status().isOk());
     }
 

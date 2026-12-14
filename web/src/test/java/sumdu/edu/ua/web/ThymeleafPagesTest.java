@@ -8,6 +8,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
+import sumdu.edu.ua.core.service.CommentService;
+
+import java.time.Duration;
+import java.time.Instant;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -17,6 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -119,15 +124,27 @@ class ThymeleafPagesTest {
                 .andExpect(view().name("book"))
                 .andExpect(content().string(containsString("Залишити відгук")))
                 .andExpect(content().string(containsString("class=\"topbar\"")))
-                .andExpect(content().string(containsString("Лабораторна робота 9")));
+                .andExpect(content().string(containsString("Лабораторна робота 10")));
     }
 
     @Test
-    void tooOldCommentDeleteShowsMessageOnPage() throws Exception {
-        mvc.perform(post("/comments").with(csrf()).param("bookId", "1").param("commentId", "2").param("_method", "delete"))
+    void deleteButtonOnlyForFreshCommentsAndOldOneGives400() throws Exception {
+        mvc.perform(get("/books/1").accept(MediaType.TEXT_HTML))
+                .andExpect(content().string(containsString("name=\"commentId\" value=\"1\"")))
+                .andExpect(content().string(not(containsString("name=\"commentId\" value=\"2\""))));
+        mvc.perform(post("/comments/delete").with(csrf())
+                        .param("bookId", "1").param("commentId", "2")
+                        .param("createdAt", Instant.now().minus(Duration.ofDays(2)).toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(CommentService.TOO_OLD));
+    }
+
+    @Test
+    void forbiddenWordInCommentFormShowsMessage() throws Exception {
+        mvc.perform(post("/comments").with(csrf()).param("bookId", "1").param("text", "купуйте в нашому казино"))
                 .andExpect(redirectedUrl("/books/1"))
-                .andExpect(flash().attribute("error", "error.comment.tooOld"));
-        mvc.perform(get("/books/1").accept(MediaType.TEXT_HTML).flashAttr("error", "error.comment.tooOld"))
-                .andExpect(content().string(containsString("Відгук старший за 24 години")));
+                .andExpect(flash().attribute("error", "error.comment.forbidden"));
+        mvc.perform(get("/books/1").accept(MediaType.TEXT_HTML).flashAttr("error", "error.comment.forbidden"))
+                .andExpect(content().string(containsString("Відгук містить заборонене слово")));
     }
 }

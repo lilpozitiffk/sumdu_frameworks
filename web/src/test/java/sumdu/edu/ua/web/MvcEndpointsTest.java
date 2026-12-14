@@ -90,8 +90,8 @@ class MvcEndpointsTest {
         assertThat(get("/api/books?size=abc", MediaType.ALL).getStatusCode().value()).isEqualTo(400);
         assertThat(get("/api/books/1/comments?since=bad", MediaType.ALL).getStatusCode().value()).isEqualTo(400);
         ResponseEntity<String> old = http.exchange("/api/books/1/comments/2", HttpMethod.DELETE, null, String.class);
-        assertThat(old.getStatusCode().value()).isEqualTo(409);
-        assertThat(old.getBody()).contains("\"status\":409");
+        assertThat(old.getStatusCode().value()).isEqualTo(400);
+        assertThat(old.getBody()).contains("\"error\":\"Коментар створено більше ніж 24 години тому");
         ResponseEntity<String> post = http.exchange("/api/books/1", HttpMethod.POST, null, String.class);
         assertThat(post.getStatusCode().value()).isEqualTo(405);
         assertThat(get("/api/nothing", MediaType.ALL).getStatusCode().value()).isEqualTo(404);
