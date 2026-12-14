@@ -5,6 +5,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.ApplicationContext;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import sumdu.edu.ua.core.port.PasswordHasher;
+import sumdu.edu.ua.web.security.AppUserDetailsService;
+import sumdu.edu.ua.web.security.BCryptPasswordHasher;
 import org.springframework.web.servlet.DispatcherServlet;
 import sumdu.edu.ua.core.port.CatalogRepositoryPort;
 import sumdu.edu.ua.core.port.CommentRepositoryPort;
@@ -80,7 +87,18 @@ class SpringContextTest {
     void flywayMigratedDatabaseOnStartup() {
         var info = context.getBean(Flyway.class).info();
         assertThat(info.applied()).extracting(m -> m.getScript())
-                .containsExactly("V1__init.sql", "V2__users.sql", "V3__demo_data.sql");
+                .containsExactly("V1__init.sql", "V2__users.sql", "V3__demo_data.sql", "V4__email_verification.sql");
         assertThat(info.pending()).isEmpty();
+    }
+
+    @Test
+    void securityBeansAreCreated() {
+        assertThat(context.getBean(SecurityFilterChain.class)).isNotNull();
+        assertThat(context.getBean(UserDetailsService.class)).isInstanceOf(AppUserDetailsService.class);
+        assertThat(context.getBean(PasswordEncoder.class)).isInstanceOf(BCryptPasswordEncoder.class);
+        assertThat(context.getBean(PasswordHasher.class)).isInstanceOf(BCryptPasswordHasher.class);
+        var admin = context.getBean(UserDetailsService.class).loadUserByUsername("admin");
+        assertThat(admin.getAuthorities()).extracting(a -> a.getAuthority()).containsExactly("ROLE_ADMIN");
+        assertThat(context.getBean(PasswordEncoder.class).matches("password", admin.getPassword())).isTrue();
     }
 }

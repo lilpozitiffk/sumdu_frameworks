@@ -47,8 +47,8 @@ class JpaRepositoriesTest {
 
     @Test
     void flywayAppliedAllMigrations() {
-        assertThat(flyway.info().applied()).hasSize(3);
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
+        assertThat(flyway.info().applied()).hasSize(4);
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("4");
     }
 
     @Test
@@ -111,5 +111,44 @@ class JpaRepositoriesTest {
         em.flush();
         assertThat(comments.list(9, null, null, NEWEST_FIRST).totalElements()).isEqualTo(1);
         assertThat(commentRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void credentialsAndRegistration() {
+        var admin = users.findCredentials("Admin").orElseThrow();
+        assertThat(admin.role()).isEqualTo("ADMIN");
+        assertThat(admin.passwordHash()).startsWith("$2a$10$");
+        assertThat(admin.enabled()).isTrue();
+        User created = users.create("newbie", "newbie@bookapp.test", "$2a$10$hash", "USER", "code-1");
+        assertThat(created.id()).isPositive();
+        assertThat(users.findCredentials("NEWBIE").orElseThrow().enabled()).isFalse();
+        assertThat(users.existsByEmail("NEWBIE@bookapp.test")).isTrue();
+        assertThat(users.findAll()).hasSize(4);
+    }
+
+    @Test
+    void verificationTokenActivatesUserOnce() {
+        users.create("newbie", "newbie@bookapp.test", "$2a$10$hash", "USER", "code-2");
+        assertThat(users.activateByToken("code-2")).isTrue();
+        em.flush();
+        em.clear();
+        assertThat(users.findCredentials("newbie").orElseThrow().enabled()).isTrue();
+        assertThat(users.activateByToken("code-2")).isFalse();
+        assertThat(users.activateByToken("unknown")).isFalse();
+    }
+
+    @Test
+    void updateAndDeleteBookThroughAdapter() {
+        var updated = catalog.update(1, "Spring in Action, 6th ed.", "Craig Walls", 2022).orElseThrow();
+        em.flush();
+        em.clear();
+        assertThat(catalog.findById(1)).contains(updated);
+        assertThat(catalog.update(999, "T", "A", 2000)).isEmpty();
+
+        assertThat(catalog.delete(1)).isTrue();
+        em.flush();
+        assertThat(catalog.findById(1)).isEmpty();
+        assertThat(comments.list(1, null, null, NEWEST_FIRST).totalElements()).isZero();
+        assertThat(catalog.delete(1)).isFalse();
     }
 }

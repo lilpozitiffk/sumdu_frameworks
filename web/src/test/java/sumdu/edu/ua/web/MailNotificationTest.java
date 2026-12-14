@@ -12,14 +12,17 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import sumdu.edu.ua.web.mail.MailService;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 
+@WithMockUser(username = "admin", roles = "ADMIN")
 @SpringBootTest(classes = AppInit.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:mail;DB_CLOSE_DELAY=-1",
         "spring.mail.host=localhost",
@@ -40,7 +43,7 @@ class MailNotificationTest {
     private MockMvc mvc;
 
     private MimeMessage addBookAndGetEmail(String title, String author, String year) throws Exception {
-        mvc.perform(post("/books/add").param("title", title).param("author", author).param("pubYear", year))
+        mvc.perform(post("/books/add").with(csrf()).param("title", title).param("author", author).param("pubYear", year))
                 .andExpect(redirectedUrl("/books"))
                 .andExpect(flash().attribute("mailStatus", "mail.sent"));
         assertThat(greenMail.waitForIncomingEmail(5000, 1)).isTrue();

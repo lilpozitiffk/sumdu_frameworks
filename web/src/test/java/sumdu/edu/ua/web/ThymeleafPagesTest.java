@@ -6,10 +6,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -20,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
+@WithMockUser(username = "admin", roles = "ADMIN")
 @SpringBootTest(classes = AppInit.class, properties = "spring.datasource.url=jdbc:h2:mem:pages;DB_CLOSE_DELAY=-1")
 @AutoConfigureMockMvc
 class ThymeleafPagesTest {
@@ -90,7 +93,7 @@ class ThymeleafPagesTest {
 
     @Test
     void invalidFormIsShownAgainWithErrorsAndEnteredValues() throws Exception {
-        mvc.perform(post("/books/add").param("title", "Лісова пісня").param("author", "").param("pubYear", "abc"))
+        mvc.perform(post("/books/add").with(csrf()).param("title", "Лісова пісня").param("author", "").param("pubYear", "abc"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("book-form"))
                 .andExpect(model().attributeHasFieldErrors("bookForm", "author", "pubYear"))
@@ -101,7 +104,7 @@ class ThymeleafPagesTest {
 
     @Test
     void validFormAddsBookAndRedirects() throws Exception {
-        mvc.perform(post("/books/add").param("title", "Лісова пісня").param("author", "Леся Українка").param("pubYear", "1911"))
+        mvc.perform(post("/books/add").with(csrf()).param("title", "Лісова пісня").param("author", "Леся Українка").param("pubYear", "1911"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/books"))
                 .andExpect(flash().attribute("mailStatus", "mail.off"));
@@ -116,12 +119,12 @@ class ThymeleafPagesTest {
                 .andExpect(view().name("book"))
                 .andExpect(content().string(containsString("Залишити відгук")))
                 .andExpect(content().string(containsString("class=\"topbar\"")))
-                .andExpect(content().string(containsString("Лабораторна робота 8")));
+                .andExpect(content().string(containsString("Лабораторна робота 9")));
     }
 
     @Test
     void tooOldCommentDeleteShowsMessageOnPage() throws Exception {
-        mvc.perform(post("/comments").param("bookId", "1").param("commentId", "2").param("_method", "delete"))
+        mvc.perform(post("/comments").with(csrf()).param("bookId", "1").param("commentId", "2").param("_method", "delete"))
                 .andExpect(redirectedUrl("/books/1"))
                 .andExpect(flash().attribute("error", "error.comment.tooOld"));
         mvc.perform(get("/books/1").accept(MediaType.TEXT_HTML).flashAttr("error", "error.comment.tooOld"))

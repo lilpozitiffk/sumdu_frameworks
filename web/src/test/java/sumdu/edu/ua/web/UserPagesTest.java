@@ -5,10 +5,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -17,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
+@WithMockUser(username = "olena", roles = "USER")
 @SpringBootTest(classes = AppInit.class, properties = "spring.datasource.url=jdbc:h2:mem:users;DB_CLOSE_DELAY=-1")
 @AutoConfigureMockMvc
 class UserPagesTest {
@@ -48,8 +51,9 @@ class UserPagesTest {
     }
 
     @Test
+    @WithMockUser(username = "taras", roles = "USER")
     void commentFromFormAppearsOnUserPage() throws Exception {
-        mvc.perform(post("/comments").param("bookId", "3").param("author", "Taras").param("text", "ORM is handy"))
+        mvc.perform(post("/comments").with(csrf()).param("bookId", "3").param("text", "ORM is handy"))
                 .andExpect(redirectedUrl("/books/3"));
         mvc.perform(get("/users/3/comments").accept(MediaType.TEXT_HTML))
                 .andExpect(content().string(containsString("ORM is handy")))

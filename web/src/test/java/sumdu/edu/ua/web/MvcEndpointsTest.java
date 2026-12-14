@@ -20,8 +20,12 @@ import static org.assertj.core.api.Assertions.assertThat;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.datasource.url=jdbc:h2:mem:mvc;DB_CLOSE_DELAY=-1")
 class MvcEndpointsTest {
-    @Autowired
     private TestRestTemplate http;
+
+    @Autowired
+    void setHttp(TestRestTemplate anonymous) {
+        this.http = anonymous.withBasicAuth("admin", "password");
+    }
 
     private ResponseEntity<String> get(String url, MediaType accept) {
         HttpHeaders h = new HttpHeaders();
@@ -61,19 +65,19 @@ class MvcEndpointsTest {
     void postCommentsAddsComment() {
         ResponseEntity<String> created = postJson("/comments", "{\"bookId\":2,\"author\":\"Dima\",\"text\":\"Nice\"}");
         assertThat(created.getStatusCode().value()).isEqualTo(201);
-        assertThat(created.getBody()).contains("\"bookId\":2", "\"author\":\"Dima\"");
-        assertThat(postJson("/comments", "{\"author\":\"Dima\",\"text\":\"Nice\"}").getStatusCode().value()).isEqualTo(400);
-        assertThat(postJson("/comments", "{\"bookId\":2,\"author\":\"\",\"text\":\"Nice\"}").getStatusCode().value()).isEqualTo(400);
-        assertThat(postJson("/comments", "{\"bookId\":999,\"author\":\"Dima\",\"text\":\"Nice\"}").getStatusCode().value()).isEqualTo(404);
+        assertThat(created.getBody()).contains("\"bookId\":2", "\"author\":\"admin\"");
+        assertThat(postJson("/comments", "{\"text\":\"Nice\"}").getStatusCode().value()).isEqualTo(400);
+        assertThat(postJson("/comments", "{\"bookId\":2,\"text\":\"\"}").getStatusCode().value()).isEqualTo(400);
+        assertThat(postJson("/comments", "{\"bookId\":999,\"text\":\"Nice\"}").getStatusCode().value()).isEqualTo(404);
         assertThat(postJson("/comments", "{bad json").getStatusCode().value()).isEqualTo(400);
+    }
 
+    @Test
+    void htmlFormWithoutCsrfTokenIsRejected() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("bookId", "2");
-        form.add("author", "Dima");
         form.add("text", "From form");
-        ResponseEntity<String> redirect = http.postForEntity("/comments", form, String.class);
-        assertThat(redirect.getStatusCode().value()).isEqualTo(302);
-        assertThat(redirect.getHeaders().getLocation().getPath()).isEqualTo("/books/2");
+        assertThat(http.postForEntity("/comments", form, String.class).getStatusCode().value()).isEqualTo(403);
     }
 
     @Test
@@ -88,8 +92,8 @@ class MvcEndpointsTest {
         ResponseEntity<String> old = http.exchange("/api/books/1/comments/2", HttpMethod.DELETE, null, String.class);
         assertThat(old.getStatusCode().value()).isEqualTo(409);
         assertThat(old.getBody()).contains("\"status\":409");
-        ResponseEntity<String> put = http.exchange("/api/books/1", HttpMethod.PUT, null, String.class);
-        assertThat(put.getStatusCode().value()).isEqualTo(405);
+        ResponseEntity<String> post = http.exchange("/api/books/1", HttpMethod.POST, null, String.class);
+        assertThat(post.getStatusCode().value()).isEqualTo(405);
         assertThat(get("/api/nothing", MediaType.ALL).getStatusCode().value()).isEqualTo(404);
     }
 
