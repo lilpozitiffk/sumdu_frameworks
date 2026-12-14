@@ -8,15 +8,17 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import sumdu.edu.ua.core.domain.Book;
+import sumdu.edu.ua.core.port.VerificationMailPort;
 
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 
 @Service
-public class MailService {
+public class MailService implements VerificationMailPort {
     private static final Logger log = LoggerFactory.getLogger(MailService.class);
     public static final String SUBJECT = "Нова книга в каталозі";
+    public static final String VERIFY_SUBJECT = "Підтвердження реєстрації в BookApp";
 
     private final JavaMailSender mailSender;
     private final EmailTemplateProcessor templates;
@@ -51,17 +53,39 @@ public class MailService {
 
         String html = templates.process("new_book.ftl", model);
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED, "UTF-8");
-            helper.setTo(to);
-            helper.setFrom(from.isBlank() ? to : from);
-            helper.setSubject(SUBJECT);
-            helper.setText(html, true);
-            mailSender.send(message);
-            log.info("Email sent to {} with subject '{}'", to, SUBJECT);
+            send(to, SUBJECT, html);
         } catch (Exception e) {
             log.error("Email sending failed: {}", e.getMessage());
             throw new RuntimeException("Email sending failed", e);
         }
+    }
+
+    @Override
+    public void sendVerificationEmail(String email, String username, String token) {
+        String link = baseUrl + "/confirm?token=" + token;
+        if (from.isBlank()) {
+            log.warn("Mail is not configured, verification email for '{}' not sent. Confirm link: {}", username, link);
+            return;
+        }
+        Map<String, Object> model = new HashMap<>();
+        model.put("username", username);
+        model.put("link", link);
+        String html = templates.process("verify_email.ftl", model);
+        try {
+            send(email, VERIFY_SUBJECT, html);
+        } catch (Exception e) {
+            log.error("Verification email for '{}' failed: {}", username, e.getMessage());
+        }
+    }
+
+    private void send(String recipient, String subject, String html) throws Exception {
+        MimeMessage message = mailSender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED, "UTF-8");
+        helper.setTo(recipient);
+        helper.setFrom(from.isBlank() ? recipient : from);
+        helper.setSubject(subject);
+        helper.setText(html, true);
+        mailSender.send(message);
+        log.info("Email sent to {} with subject '{}'", recipient, subject);
     }
 }

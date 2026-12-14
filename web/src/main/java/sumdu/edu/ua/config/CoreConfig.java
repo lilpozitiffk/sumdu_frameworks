@@ -5,7 +5,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import sumdu.edu.ua.core.port.CatalogRepositoryPort;
 import sumdu.edu.ua.core.port.CommentRepositoryPort;
+import sumdu.edu.ua.core.port.PasswordHasher;
 import sumdu.edu.ua.core.port.UserRepositoryPort;
+import sumdu.edu.ua.core.port.VerificationMailPort;
 import sumdu.edu.ua.core.service.CatalogService;
 import sumdu.edu.ua.core.service.CommentService;
 import sumdu.edu.ua.core.service.UserService;
@@ -32,7 +34,8 @@ public class CoreConfig {
     }
 
     @Bean
-    public UserService userService(UserRepositoryPort users, CommentRepositoryPort comments) {
-        return new UserService(users, comments);
+    public UserService userService(UserRepositoryPort users, CommentRepositoryPort comments,
+                                   PasswordHasher hasher, VerificationMailPort mail) {
+        return new UserService(users, comments, hasher, mail);
     }
 }

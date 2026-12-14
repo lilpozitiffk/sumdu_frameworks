@@ -28,6 +28,15 @@ public class UserEntity {
     @Column(nullable = false, length = 20)
     private String role;
 
+    @Column(unique = true)
+    private String email;
+
+    @Column(nullable = false)
+    private boolean enabled = true;
+
+    @Column(name = "verification_token", unique = true, length = 64)
+    private String verificationToken;
+
     @OneToMany(mappedBy = "user", fetch = FetchType.LAZY)
     private List<CommentEntity> comments = new ArrayList<>();
 
@@ -38,6 +47,18 @@ public class UserEntity {
         this.username = username;
         this.password = password;
         this.role = role;
+    }
+
+    public UserEntity(String username, String email, String password, String role, String verificationToken) {
+        this(username, password, role);
+        this.email = email;
+        this.verificationToken = verificationToken;
+        this.enabled = verificationToken == null;
+    }
+
+    public void activate() {
+        this.enabled = true;
+        this.verificationToken = null;
     }
 
     public Long getId() {
@@ -54,6 +75,18 @@ public class UserEntity {
 
     public String getRole() {
         return role;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public String getVerificationToken() {
+        return verificationToken;
     }
 
     public List<CommentEntity> getComments() {
