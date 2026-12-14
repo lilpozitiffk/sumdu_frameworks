@@ -88,4 +88,14 @@ public class UserService {
         }
         return users.activateByToken(token.trim());
     }
+
+    public boolean changePassword(String username, String newPassword) {
+        if (username == null || username.isBlank()) {
+            return false;
+        }
+        if (newPassword == null || newPassword.length() < PASSWORD_MIN) {
+            throw new ValidationException("password must be at least " + PASSWORD_MIN + " characters");
+        }
+        return users.changePassword(username.trim(), hasher.hash(newPassword));
+    }
 }

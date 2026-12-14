@@ -64,6 +64,17 @@ public class JpaUserRepositoryAdapter implements UserRepositoryPort {
                 .orElse(false);
     }
 
+    @Override
+    @Transactional
+    public boolean changePassword(String username, String passwordHash) {
+        return users.findByUsernameIgnoreCase(username)
+                .map(user -> {
+                    user.changePassword(passwordHash);
+                    return true;
+                })
+                .orElse(false);
+    }
+
     static User toDomain(UserEntity e) {
         return new User(e.getId(), e.getUsername(), e.getRole());
     }

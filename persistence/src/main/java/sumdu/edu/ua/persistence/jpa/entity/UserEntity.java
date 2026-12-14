@@ -61,6 +61,10 @@ public class UserEntity {
         this.verificationToken = null;
     }
 
+    public void changePassword(String passwordHash) {
+        this.password = passwordHash;
+    }
+
     public Long getId() {
         return id;
     }

@@ -20,4 +20,6 @@ public interface UserRepositoryPort {
     User create(String username, String email, String passwordHash, String role, String verificationToken);
 
     boolean activateByToken(String verificationToken);
+
+    boolean changePassword(String username, String passwordHash);
 }

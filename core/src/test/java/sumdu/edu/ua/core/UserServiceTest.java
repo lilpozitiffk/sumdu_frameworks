@@ -102,6 +102,17 @@ class UserServiceTest {
                 }
                 return false;
             }
+
+            @Override
+            public boolean changePassword(String username, String passwordHash) {
+                for (Row r : stored) {
+                    if (r.username.equalsIgnoreCase(username)) {
+                        r.hash = passwordHash;
+                        return true;
+                    }
+                }
+                return false;
+            }
         };
         CommentRepositoryPort comments = new CommentRepositoryPort() {
             @Override
@@ -197,5 +208,14 @@ class UserServiceTest {
         assertFalse(service.verifyAccount("unknown"));
         assertFalse(service.verifyAccount(" "));
         assertFalse(service.verifyAccount(null));
+    }
+
+    @Test
+    void changePasswordStoresNewHashForExistingUser() {
+        assertTrue(service.changePassword("OLENA", "new-secret"));
+        assertEquals("hash:new-secret", service.credentials("olena").orElseThrow().passwordHash());
+        assertFalse(service.changePassword("nobody", "new-secret"));
+        assertFalse(service.changePassword(" ", "new-secret"));
+        assertThrows(ValidationException.class, () -> service.changePassword("olena", "123"));
     }
 }
