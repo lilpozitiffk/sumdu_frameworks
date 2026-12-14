@@ -1,85 +1,103 @@
-# Лабораторна робота 8. Персистентність у Spring Boot: JPA, Hibernate, Flyway
+# Лабораторна робота 9. Автентифікація та авторизація у Spring Boot зі Spring Security
 
-Каталог книг із лабораторної 7. Шар даних переведено з JDBC на JPA/Hibernate через Spring Data,
-схему бази веде Flyway, з'явилися користувачі та сторінка коментарів користувача.
-Сервіси ядра й контролери каталогу не змінилися: вони працюють через ті самі порти.
+Каталог книг із лабораторної 8. Додано вхід за логіном і паролем, реєстрацію, ролі USER і ADMIN,
+захист сторінок і REST API, хешування паролів BCrypt, власні сторінки входу та 403, аудит подій безпеки,
+підтвердження email за посиланням з листа. Користувачі зберігаються в таблиці `users`, яку створила міграція V2 у ЛР8;
+для підтвердження email додано міграцію `V4__email_verification.sql` (колонки `email`, `enabled`, `verification_token`).
 
 ## Середовище
 
 - JDK 21 (перевірено на Temurin 21.0.13), Maven 3.9+
-- Spring Boot 3.3.4, Spring Data JPA 3.3, Hibernate ORM 6.5.3, Flyway 10.10, H2 2.2.224
-- Thymeleaf 3.1 (сторінки), FreeMarker 2.3.33 (листи)
-- JUnit 5, AssertJ, MockMvc, `@DataJpaTest`, GreenMail 2.1, ArchUnit 1.3.0
+- Spring Boot 3.3.4, Spring Security 6.3.3, thymeleaf-extras-springsecurity6 3.1.2
+- Spring Data JPA, Hibernate 6.5, Flyway 10.10, H2 2.2.224
+- JUnit 5, AssertJ, MockMvc, spring-security-test, `@DataJpaTest`, GreenMail 2.1, ArchUnit 1.3.0
 
-## Структура
+## Структура змін
 
 ```
-core/   domain/User, domain/UserComment       користувач і рядок сторінки "коментарі користувача"
-        port/UserRepositoryPort               порт користувачів
-        service/UserService                   список, один користувач, його коментарі
-persistence/src/main/java/sumdu/edu/ua/persistence/jpa/
-  entity/BookEntity, UserEntity, CommentEntity   сутності JPA і зв'язки
-  repository/BookRepository, UserRepository, CommentRepository   репозиторії Spring Data
-  adapter/JpaCatalogRepositoryAdapter, JpaCommentRepositoryAdapter, JpaUserRepositoryAdapter   реалізації портів
-  JpaConfig                                     @EntityScan і @EnableJpaRepositories
-persistence/src/main/resources/db/migration/
-  V1__init.sql        книги й коментарі, FK fk_book ... on delete cascade
-  V2__users.sql       користувачі, comments.user_id, FK fk_comment_user ... on delete set null
-  V3__demo_data.sql   12 книг, користувачі admin, olena, taras, три коментарі
-web/   controller/UserController   GET /users, GET /users/{id}/comments
-       templates/users.html, templates/user-comments.html
+core/   domain/UserCredentials          ім'я, хеш пароля, роль (для входу)
+        port/PasswordHasher             порт хешування: ядро не залежить від Spring Security
+        port/VerificationMailPort       порт листа підтвердження email
+        port/UserRepositoryPort         + findCredentials, existsByEmail, create, activateByToken
+        port/CatalogRepositoryPort      + update, delete
+        service/UserService             + credentials, register (роль USER)
+        service/CatalogService          + update, delete
+persistence/ jpa/adapter/JpaUserRepositoryAdapter     + findCredentials, create
+             jpa/adapter/JpaCatalogRepositoryAdapter  + update, delete
+web/   security/SecurityConfig          правила доступу, форма входу, logout, Basic, CSRF, 401/403
+       security/AppUserDetailsService   користувач для Spring Security з бази
+       security/BCryptPasswordHasher    реалізація порту PasswordHasher через BCrypt
+       security/SecurityAuditListener   журнал входів, виходів і відмов
+       controller/AuthController        GET /login, GET/POST /register, /403
+       templates/auth/login.html, auth/register.html, error/403.html
 ```
 
-## Роль JPA, Hibernate та ORM
+## Користувачі та ролі
 
-ORM (object-relational mapping) відображає рядки таблиць на об'єкти. JPA — специфікація цього відображення
-(анотації `jakarta.persistence`, `EntityManager`), Hibernate — її реалізація, яка будує SQL.
-Spring Data JPA додає репозиторії-інтерфейси: реалізацію `BookRepository` Spring створює під час запуску,
-а запити будує з назв методів (`findByTitleContainingIgnoreCaseOrAuthorContainingIgnoreCase`) або з `@Query`.
-
-## Сутності, зв'язки, репозиторії
-
-| Сутність | Таблиця | Зв'язки |
+| Користувач | Пароль | Роль |
 |---|---|---|
-| `BookEntity` | `books` | `@OneToMany(mappedBy = "book", cascade = ALL, orphanRemoval = true, fetch = LAZY)` |
-| `UserEntity` | `users` | `@OneToMany(mappedBy = "user", fetch = LAZY)` без каскаду |
-| `CommentEntity` | `comments` | `@ManyToOne(fetch = LAZY) book`, `@ManyToOne(fetch = LAZY) user` |
+| admin | password | ADMIN |
+| olena | password | USER |
+| taras | password | USER |
 
-Зв'язки двосторонні. Власник зв'язку — `CommentEntity`: у таблиці `comments` лежать зовнішні ключі `book_id` і `user_id`.
-Сутності живуть лише в модулі `persistence`. Ядро отримує незмінні record (`Book`, `Comment`, `User`, `UserComment`),
-тому не залежить від JPA (це перевіряє ArchUnit).
+Паролі в базі зберігаються лише як хеш BCrypt (`$2a$10$...`, міграція `V3__demo_data.sql`).
+Нові користувачі реєструються на `/register` і отримують роль USER. Обрати собі ADMIN через форму не можна.
 
-Репозиторії:
-- `BookRepository` — пошук за назвою або автором із пагінацією;
-- `UserRepository` — `findByUsernameIgnoreCase`;
-- `CommentRepository` — `findByUserIdOrderByCreatedAtDescIdDesc` (з `@EntityGraph`, щоб книга читалася тим самим запитом),
-  `findByAuthorIgnoreCaseOrderByCreatedAtDesc`, `findByIdAndBookId`, JPQL-запит `search` з необов'язковими фільтрами.
+## Правила доступу
 
-Транзакції: `@Transactional(readOnly = true)` на класах адаптерів, `@Transactional` на методах запису.
-Ядро не залежить від Spring, тому анотації стоять в адаптерах, а не в сервісах.
+| Адреса | Гість | USER | ADMIN |
+|---|---|---|---|
+| `/login`, `/register`, `/403`, стилі | так | так | так |
+| `GET /books`, `/books/{id}`, `/users/**` | вхід | так | так |
+| `POST /comments` (новий відгук) | вхід | так | так |
+| `/books/add`, `/books/{id}/edit`, `/books/{id}/delete` | вхід | 403 | так |
+| видалення відгуку на сторінці книги | вхід | 403 | так |
+| `GET /api/**` | 401 | так | так |
+| `POST /api/books/{id}/comments` | 401 | так | так |
+| `POST /api/books`, `PUT /api/**`, `DELETE /api/**` | 401 | 403 | так |
+| `/h2-console/**` | вхід | 403 | так |
 
-## Flyway і схема бази
+Браузер без входу перенаправляється на `/login`. Запити до API (адреса `/api/**` або JSON) отримують 401 без
+перенаправлення, як у Postman. Вошедшому користувачу без прав браузер показує сторінку `/403`, API — код 403.
 
-```properties
-spring.datasource.url=jdbc:h2:file:./data/bookapp;AUTO_SERVER=TRUE
-spring.jpa.hibernate.ddl-auto=none
-spring.jpa.show-sql=true
-spring.jpa.properties.hibernate.format_sql=true
-spring.jpa.open-in-view=false
-spring.flyway.enabled=true
-spring.flyway.locations=classpath:db/migration
-spring.h2.console.enabled=true
-```
+Правила задані двічі: у `SecurityConfig` за адресами і анотацією `@PreAuthorize("hasRole('ADMIN')")` на методах
+контролерів. Якщо правило з конфігурації випадково видалити, метод однаково лишиться закритим.
 
-Hibernate таблиці не створює (`ddl-auto=none`), схема — тільки з міграцій. Flyway виконує кожен файл один раз
-і записує це в `flyway_schema_history`. Зміна схеми — новий файл `V4__...sql`, старі файли не редагуються.
-Стара база `./data/library` з ЛР2–7 створена без Flyway, тому використано новий файл `bookapp`.
+## Вхід, вихід, реєстрація
 
-## Новий інтерфейс
+- `GET /login` — власна форма (`auth/login.html`) з полями `username` і `password`. `POST /login` обробляє Spring Security.
+- Після входу — `/books` (або сторінка, яку користувач відкривав до входу); після невдалого входу — `/login?error`.
+- Вихід — кнопка «Вийти» у шапці (`POST /logout` з CSRF-токеном) → `/login?logout`.
+- Реєстрація перевіряє ім'я (3–64 символи: латиниця, цифри, `.`, `_`, `-`), пароль (не менше 6 символів),
+  повтор пароля і зайняте ім'я; помилки показуються біля полів.
+- Для Postman і тестів увімкнено Basic-автентифікацію: заголовок `Authorization: Basic ...` (вкладка Authorization → Basic Auth).
 
-- «Користувачі» в меню → `/users`: ім'я, роль, посилання на коментарі.
-- `/users/{id}/comments`: дата, текст і назва книги з посиланням на `/books/{id}`. Невідомий користувач → 404.
-- Коментар, залишений через форму під ім'ям наявного користувача (без урахування регістру), прив'язується до нього.
+## Інтерфейс
+
+- У шапці: ім'я поточного користувача (`sec:authentication="name"`) і «Вийти»; для гостя — «Увійти» і «Реєстрація».
+- «Додати книгу», «Редагувати», «Видалити книгу» і кнопки видалення відгуків бачить лише ADMIN (`sec:authorize`).
+- Автор нового відгуку — поточний користувач («Ви пишете як olena»). Поле «Ваше ім'я» прибрано, і поле `author`
+  у JSON теж не читається: від чужого імені відгук не написати.
+
+## CSRF
+
+Форми з `th:action` автоматично отримують приховане поле `_csrf`. POST без токена → 403.
+Без токена приймаються лише запити до `/api/**` і запити з тілом JSON: браузер не надішле JSON на чужий сайт
+без дозволу CORS. Звільняти від CSRF за заголовком `Accept` не можна: його чужа сторінка може виставити сама.
+
+## Додатково (+20%)
+
+- Сторінка `/403` з поясненням і посиланням на каталог.
+- `@PreAuthorize` (`@EnableMethodSecurity`) на методах додавання, редагування, видалення.
+- Аудит у лог `security.audit`: `LOGIN ok`, `LOGIN failed`, `LOGOUT`, `ACCESS denied` з ім'ям користувача.
+- Підтвердження email: після реєстрації `UserService` створює користувача з `enabled = false` і кодом UUID,
+  порт `VerificationMailPort` (реалізація — `MailService` з ЛР7, шаблон `verify_email.ftl`) надсилає лист
+  з посиланням `/confirm?token=...`. До підтвердження вхід веде на `/login?unconfirmed`.
+  `GET /confirm?token=...` або `?code=...` вмикає користувача і стирає код (`auth/confirm-success`),
+  невідомий чи використаний код — `auth/confirm-error`, статус 400.
+  Без налаштованої пошти (`MAIL_USERNAME`) посилання друкується в лог: `Confirm link: http://localhost:8080/confirm?token=...`.
+
+Сторінка `/404` для браузера буде в ЛР10, де завдання вимагає окремий HTML-обробник помилок (`@ControllerAdvice`).
 
 ## Запуск
 
@@ -88,11 +106,18 @@ mvn clean install
 mvn -pl web spring-boot:run
 ```
 
-або `java -jar web/target/web.war`.
+або `java -jar web/target/web.war`, далі http://localhost:8080 → форма входу.
 
-- http://localhost:8080/books — каталог
-- http://localhost:8080/users/2/comments — коментарі olena
-- http://localhost:8080/h2-console — JDBC URL `jdbc:h2:file:./data/bookapp;AUTO_SERVER=TRUE`, користувач `sa`, без пароля
+Перевірка API з консолі:
+
+```
+curl -i http://localhost:8080/api/books                       # 401
+curl -i -u olena:password http://localhost:8080/api/books     # 200
+curl -i -u olena:password -H "Content-Type: application/json" \
+     -d '{"title":"T","author":"A","pubYear":2020}' http://localhost:8080/api/books   # 403
+curl -i -u admin:password -H "Content-Type: application/json" \
+     -d '{"title":"T","author":"A","pubYear":2020}' http://localhost:8080/api/books   # 201
+```
 
 ## Тести
 
@@ -100,21 +125,26 @@ mvn -pl web spring-boot:run
 mvn test
 ```
 
-63 тести:
+96 тестів:
 
-- core 15: `CommentServiceTest` (7), `UserServiceTest` (3), `CoreArchitectureTest` (5, нове правило «ядро без JPA»)
-- persistence 13:
-  - `JpaRepositoriesTest` (8, `@DataJpaTest`): застосовано 3 міграції; пошук, сортування, пагінація;
-    id нової книги з бази; фільтри коментарів; прив'язка коментаря до користувача; `on delete set null`; каскадне видалення
-  - `PersistenceArchitectureTest` (5): репозиторії — інтерфейси Spring Data, адаптери реалізують порти,
-    сутності тільки в `persistence`, немає `java.sql`, немає залежності від web
-- web 35: `UserPagesTest` (5), `SpringContextTest` (5, у тому числі міграції Flyway при старті),
-  `ThymeleafPagesTest` (12), `MvcEndpointsTest` (5), `MailNotificationTest` (3), `MailFailureTest` (1), `WebArchitectureTest` (4)
+- core 23: `CatalogServiceTest` (3, редагування і видалення), `UserServiceTest` (8, реєстрація, хешування, лист і підтвердження),
+  `CommentServiceTest` (7), `CoreArchitectureTest` (5)
+- persistence 16: `JpaRepositoriesTest` (11, зокрема облікові дані, реєстрація, код підтвердження, зміна і видалення книги),
+  `PersistenceArchitectureTest` (5)
+- web 57:
+  - `SecurityTest` (16): гість → `/login` і 401; вхід правильним і неправильним паролем; вихід; USER читає, але
+    отримує 403 на додавання, редагування, видалення; сторінка 403; кнопки за ролями; Basic для API;
+    CSRF; реєстрація і повторне ім'я; ADMIN редагує і видаляє книги
+  - `EmailConfirmationTest` (4): лист у GreenMail, посилання з листа, вхід до і після підтвердження,
+    повторне посилання, параметр `code`, зайнятий email
+  - `SpringContextTest` (6), `ThymeleafPagesTest` (12), `MvcEndpointsTest` (6), `UserPagesTest` (5),
+    `MailNotificationTest` (3), `MailFailureTest` (1), `WebArchitectureTest` (4)
 
 ## Висновки
 
-ORM прибрав ручну роботу з `Connection`, `PreparedStatement` і `ResultSet`: пагінація, сортування, підрахунок і
-пошук задаються сигнатурою методу репозиторію. Ціна — треба розуміти, коли Hibernate виконує запити
-(LAZY, N+1, межі транзакцій). Flyway робить схему версійованою: міграції лежать у git і однаково застосовуються
-на будь-якій машині. Архітектурні правила збереглися: ядро не знає ні про JDBC, ні про JPA,
-а веб працює лише через сервіси ядра.
+Spring Security працює як ланцюжок фільтрів перед контролерами: спочатку визначає, хто прийшов
+(форма входу, Basic, сесія), потім перевіряє правила доступу. Паролі зберігаються лише як хеш BCrypt із сіллю,
+тож витік бази не розкриває їх. Ролі перевіряються на сервері (правила і `@PreAuthorize`), а `sec:authorize`
+у шаблонах лише ховає недоступні кнопки. Ядро, як і раніше, не залежить від фреймворків:
+хешування пароля і лист підтвердження приходять через порти `PasswordHasher` і `VerificationMailPort`,
+а `UserDetailsService` живе у веб-модулі.
