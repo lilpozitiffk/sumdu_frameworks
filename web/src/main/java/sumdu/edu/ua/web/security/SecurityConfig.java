@@ -31,8 +31,7 @@ public class SecurityConfig {
 
     static final RequestMatcher NO_CSRF = new OrRequestMatcher(
             SecurityConfig::isApiPath,
-            request -> isJson(request.getContentType()),
-            request -> request.getRequestURI().startsWith(request.getContextPath() + "/h2-console"));
+            request -> isJson(request.getContentType()));
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -40,7 +39,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/login", "/register", "/confirm", "/403", "/error").permitAll()
                 .requestMatchers("/style.css", "/css/**", "/js/**", "/images/**", "/favicon.ico").permitAll()
-                .requestMatchers("/h2-console/**").hasRole("ADMIN")
+                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                .requestMatchers("/actuator/**").hasRole("ADMIN")
                 .requestMatchers("/books/add", "/books/*/edit", "/books/*/delete").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/books").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/**").hasRole("ADMIN")
@@ -63,8 +63,7 @@ public class SecurityConfig {
                 .defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), API)
                 .defaultAccessDeniedHandlerFor(new AccessDeniedHandlerImpl(), API)
                 .defaultAccessDeniedHandlerFor(pageDenied(), AnyRequestMatcher.INSTANCE))
-            .csrf(csrf -> csrf.ignoringRequestMatchers(NO_CSRF))
-            .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()));
+            .csrf(csrf -> csrf.ignoringRequestMatchers(NO_CSRF));
         return http.build();
     }
 
@@ -87,7 +86,8 @@ public class SecurityConfig {
     }
 
     private static boolean isApiPath(HttpServletRequest request) {
-        return request.getRequestURI().startsWith(request.getContextPath() + "/api/");
+        String uri = request.getRequestURI();
+        return uri.startsWith(request.getContextPath() + "/api/") || uri.startsWith(request.getContextPath() + "/actuator/");
     }
 
     private static boolean isJson(String header) {
