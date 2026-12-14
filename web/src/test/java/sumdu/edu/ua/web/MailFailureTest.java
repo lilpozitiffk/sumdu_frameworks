@@ -19,17 +19,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WithMockUser(username = "admin", roles = "ADMIN")
 @SpringBootTest(classes = AppInit.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:mailfail;DB_CLOSE_DELAY=-1",
-        "spring.mail.host=localhost",
-        "spring.mail.port=1",
-        "spring.mail.username=lab",
-        "app.mail.to=admin@bookapp.test"})
+        "mail.resend.api-key=re_test_key",
+        "mail.resend.url=http://127.0.0.1:1",
+        "app.mail.admin=admin@bookapp.test"})
 @AutoConfigureMockMvc
 class MailFailureTest {
     @Autowired
     private MockMvc mvc;
 
     @Test
-    void smtpErrorDoesNotLoseTheBook() throws Exception {
+    void mailApiErrorDoesNotLoseTheBook() throws Exception {
         mvc.perform(post("/books/add").with(csrf()).param("title", "Intermezzo").param("author", "Михайло Коцюбинський").param("pubYear", "1908"))
                 .andExpect(redirectedUrl("/books"))
                 .andExpect(flash().attribute("mailStatus", "mail.failed"));

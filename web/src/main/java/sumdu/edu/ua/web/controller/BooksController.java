@@ -157,7 +157,7 @@ public class BooksController {
 
     private String notify(Book book) {
         if (!mail.isConfigured()) {
-            log.warn("Mail is not configured (MAIL_USERNAME is empty), email for book id={} skipped", book.id());
+            log.warn("Mail is not configured (RESEND_API_KEY or APP_MAIL_ADMIN is empty), email for book id={} skipped", book.id());
             return "mail.off";
         }
         try {

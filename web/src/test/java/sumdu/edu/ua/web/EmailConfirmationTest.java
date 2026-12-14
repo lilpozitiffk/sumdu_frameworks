@@ -1,17 +1,12 @@
 package sumdu.edu.ua.web;
 
-import com.icegreen.greenmail.configuration.GreenMailConfiguration;
-import com.icegreen.greenmail.junit5.GreenMailExtension;
-import com.icegreen.greenmail.util.ServerSetupTest;
-import jakarta.mail.BodyPart;
-import jakarta.mail.Multipart;
-import jakarta.mail.Part;
-import jakarta.mail.internet.MimeMessage;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import sumdu.edu.ua.web.mail.MailService;
 
@@ -32,50 +27,38 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(classes = AppInit.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:confirm;DB_CLOSE_DELAY=-1",
-        "spring.mail.host=localhost",
-        "spring.mail.port=3025",
-        "spring.mail.username=lab",
-        "spring.mail.password=secret",
-        "spring.mail.properties.mail.smtp.starttls.enable=false",
-        "app.mail.from=noreply@bookapp.test"})
+        "mail.resend.api-key=re_test_key",
+        "app.base-url=https://book-app.onrender.com/"})
 @AutoConfigureMockMvc
 class EmailConfirmationTest {
-    @RegisterExtension
-    static GreenMailExtension greenMail = new GreenMailExtension(ServerSetupTest.SMTP)
-            .withConfiguration(GreenMailConfiguration.aConfig().withUser("lab", "secret"))
-            .withPerMethodLifecycle(true);
+    static final FakeResend resend = new FakeResend();
+
+    @DynamicPropertySource
+    static void resendUrl(DynamicPropertyRegistry registry) {
+        registry.add("mail.resend.url", resend::url);
+    }
 
     private static final Pattern TOKEN = Pattern.compile("/confirm\\?token=([0-9a-f-]{36})");
 
     @Autowired
     private MockMvc mvc;
 
-    private static String html(Part part) throws Exception {
-        if (part.isMimeType("text/html")) {
-            return (String) part.getContent();
-        }
-        if (part.getContent() instanceof Multipart multipart) {
-            for (int i = 0; i < multipart.getCount(); i++) {
-                BodyPart child = multipart.getBodyPart(i);
-                String found = html(child);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
+    @BeforeEach
+    void clear() {
+        resend.clear();
     }
 
     private String registerAndReadToken(String username, String email) throws Exception {
         mvc.perform(post("/register").with(csrf()).param("username", username).param("email", email)
                         .param("password", "secret1").param("confirm", "secret1"))
                 .andExpect(redirectedUrl("/login?registered"));
-        assertThat(greenMail.waitForIncomingEmail(5000, 1)).isTrue();
-        MimeMessage message = greenMail.getReceivedMessages()[0];
-        assertThat(message.getSubject()).isEqualTo(MailService.VERIFY_SUBJECT);
-        assertThat(message.getAllRecipients()[0].toString()).isEqualTo(email);
-        String body = html(message);
+        assertThat(resend.received()).hasSize(1);
+        FakeResend.Email message = resend.received().get(0);
+        assertThat(message.subject()).isEqualTo(MailService.VERIFY_SUBJECT);
+        assertThat(message.to()).isEqualTo(email);
+        String body = message.html();
         assertThat(body).contains("Підтвердіть свою пошту").contains(username);
+        assertThat(body).contains("https://book-app.onrender.com/confirm?token=");
         Matcher matcher = TOKEN.matcher(body);
         assertThat(matcher.find()).isTrue();
         return matcher.group(1);

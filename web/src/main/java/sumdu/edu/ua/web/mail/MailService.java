@@ -1,17 +1,19 @@
 package sumdu.edu.ua.web.mail;
 
-import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
 import sumdu.edu.ua.core.domain.Book;
 import sumdu.edu.ua.core.port.VerificationMailPort;
 
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -20,25 +22,36 @@ public class MailService implements VerificationMailPort {
     public static final String SUBJECT = "Нова книга в каталозі";
     public static final String VERIFY_SUBJECT = "Підтвердження реєстрації в BookApp";
 
-    private final JavaMailSender mailSender;
+    private final RestClient client;
     private final EmailTemplateProcessor templates;
-    private final String to;
+    private final String apiKey;
     private final String from;
+    private final String admin;
     private final String baseUrl;
 
-    public MailService(JavaMailSender mailSender, EmailTemplateProcessor templates,
-                       @Value("${app.mail.to:}") String to,
-                       @Value("${app.mail.from:}") String from,
+    public MailService(EmailTemplateProcessor templates,
+                       @Value("${mail.resend.api-key:}") String apiKey,
+                       @Value("${mail.resend.from:Book App <onboarding@resend.dev>}") String from,
+                       @Value("${mail.resend.url:https://api.resend.com}") String resendUrl,
+                       @Value("${app.mail.admin:}") String admin,
                        @Value("${app.base-url:http://localhost:8080}") String baseUrl) {
-        this.mailSender = mailSender;
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5000);
+        factory.setReadTimeout(10000);
+        this.client = RestClient.builder().baseUrl(resendUrl).requestFactory(factory).build();
         this.templates = templates;
-        this.to = to;
+        this.apiKey = apiKey;
         this.from = from;
-        this.baseUrl = baseUrl;
+        this.admin = admin;
+        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+    }
+
+    public boolean isEnabled() {
+        return !apiKey.isBlank();
     }
 
     public boolean isConfigured() {
-        return !to.isBlank();
+        return isEnabled() && !admin.isBlank();
     }
 
     public void sendNewBookEmail(Book book) {
@@ -53,7 +66,7 @@ public class MailService implements VerificationMailPort {
 
         String html = templates.process("new_book.ftl", model);
         try {
-            send(to, SUBJECT, html);
+            send(admin, SUBJECT, html);
         } catch (Exception e) {
             log.error("Email sending failed: {}", e.getMessage());
             throw new RuntimeException("Email sending failed", e);
@@ -63,7 +76,7 @@ public class MailService implements VerificationMailPort {
     @Override
     public void sendVerificationEmail(String email, String username, String token) {
         String link = baseUrl + "/confirm?token=" + token;
-        if (from.isBlank()) {
+        if (!isEnabled()) {
             log.warn("Mail is not configured, verification email for '{}' not sent. Confirm link: {}", username, link);
             return;
         }
@@ -74,18 +87,18 @@ public class MailService implements VerificationMailPort {
         try {
             send(email, VERIFY_SUBJECT, html);
         } catch (Exception e) {
-            log.error("Verification email for '{}' failed: {}", username, e.getMessage());
+            log.error("Verification email for '{}' failed: {}. Confirm link: {}", username, e.getMessage(), link);
         }
     }
 
-    private void send(String recipient, String subject, String html) throws Exception {
-        MimeMessage message = mailSender.createMimeMessage();
-        MimeMessageHelper helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED, "UTF-8");
-        helper.setTo(recipient);
-        helper.setFrom(from.isBlank() ? recipient : from);
-        helper.setSubject(subject);
-        helper.setText(html, true);
-        mailSender.send(message);
+    private void send(String recipient, String subject, String html) {
+        client.post()
+                .uri("/emails")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("from", from, "to", List.of(recipient), "subject", subject, "html", html))
+                .retrieve()
+                .toBodilessEntity();
         log.info("Email sent to {} with subject '{}'", recipient, subject);
     }
 }
