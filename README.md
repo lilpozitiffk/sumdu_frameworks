@@ -1,103 +1,119 @@
-# Лабораторна робота 9. Автентифікація та авторизація у Spring Boot зі Spring Security
+# Лабораторна робота 10. Обробка винятків, AOP і тестування у Spring Boot
 
-Каталог книг із лабораторної 8. Додано вхід за логіном і паролем, реєстрацію, ролі USER і ADMIN,
-захист сторінок і REST API, хешування паролів BCrypt, власні сторінки входу та 403, аудит подій безпеки,
-підтвердження email за посиланням з листа. Користувачі зберігаються в таблиці `users`, яку створила міграція V2 у ЛР8;
-для підтвердження email додано міграцію `V4__email_verification.sql` (колонки `email`, `enabled`, `verification_token`).
+Каталог книг із лабораторної 9. Додано власні винятки ядра для видалення відгуку, глобальний обробник винятків
+для REST, окремий обробник для HTML-сторінок, логування і вимірювання часу сервісів через AOP,
+модульні тести ядра на Mockito та інтеграційний тест веб-шару з MockMvc.
+Реєстрація з підтвердженням пошти (`/confirm`, міграція V4) прийшла з лабораторної 9 без змін.
 
 ## Середовище
 
 - JDK 21 (перевірено на Temurin 21.0.13), Maven 3.9+
-- Spring Boot 3.3.4, Spring Security 6.3.3, thymeleaf-extras-springsecurity6 3.1.2
-- Spring Data JPA, Hibernate 6.5, Flyway 10.10, H2 2.2.224
-- JUnit 5, AssertJ, MockMvc, spring-security-test, `@DataJpaTest`, GreenMail 2.1, ArchUnit 1.3.0
+- Spring Boot 3.3.4, Spring AOP (AspectJ 1.9.22), Spring Security 6.3.3, Thymeleaf
+- Spring Data JPA, Flyway, H2
+- JUnit 5, Mockito 5.11, AssertJ, MockMvc, spring-security-test, ArchUnit 1.3.0
 
 ## Структура змін
 
 ```
-core/   domain/UserCredentials          ім'я, хеш пароля, роль (для входу)
-        port/PasswordHasher             порт хешування: ядро не залежить від Spring Security
-        port/VerificationMailPort       порт листа підтвердження email
-        port/UserRepositoryPort         + findCredentials, existsByEmail, create, activateByToken
-        port/CatalogRepositoryPort      + update, delete
-        service/UserService             + credentials, register (роль USER)
-        service/CatalogService          + update, delete
-persistence/ jpa/adapter/JpaUserRepositoryAdapter     + findCredentials, create
-             jpa/adapter/JpaCatalogRepositoryAdapter  + update, delete
-web/   security/SecurityConfig          правила доступу, форма входу, logout, Basic, CSRF, 401/403
-       security/AppUserDetailsService   користувач для Spring Security з бази
-       security/BCryptPasswordHasher    реалізація порту PasswordHasher через BCrypt
-       security/SecurityAuditListener   журнал входів, виходів і відмов
-       controller/AuthController        GET /login, GET/POST /register, /403
-       templates/auth/login.html, auth/register.html, error/403.html
+core/   exceptions/InvalidCommentDeleteException   некоректні id або немає createdAt -> 400
+        exceptions/CommentTooOldException          відгук старший за 24 години -> 400
+        exceptions/BookNotFoundException           книги немає -> 404
+        exceptions/InvalidCommentTextException     заборонене слово у відгуку -> 400 (+20%)
+        service/CommentService                     + delete(bookId, commentId, createdAt), checkWords(text)
+web/    error/GlobalApiExceptionHandler            нові винятки ядра -> {"error": "..."}
+        error/HtmlExceptionHandler                 сторінки 404 і помилки для браузера (+20%)
+        error/ApiExceptionHandler                  невідома адреса: браузеру сторінка 404, API -> JSON (+20%)
+        aop/CommentServiceLoggingAspect            лог виклику CommentService.delete
+        aop/ServiceTimingAspect                    час усіх методів core.service (+20%)
+        controller/CommentsController              POST /comments/delete
+        templates/error/404.html, error/error.html
 ```
 
-## Користувачі та ролі
+## Винятки ядра
 
-| Користувач | Пароль | Роль |
+Усі нові винятки лежать у пакеті `sumdu.edu.ua.core.exceptions` і успадковують `RuntimeException`:
+їх не треба оголошувати в `throws`, вони вільно проходять крізь сервіс, аспект і контролер до обробника.
+Ядро не знає про HTTP: воно лише називає причину помилки, а код відповіді обирає веб-шар.
+
+`CommentService.delete(long bookId, long commentId, Instant createdAt)` перевіряє дані в такому порядку:
+
+1. `bookId <= 0` або `commentId <= 0` → запис у лог `Invalid delete request: bookId=..., commentId=...`
+   і `InvalidCommentDeleteException("Некоректний ідентифікатор книги або коментаря")`;
+2. `createdAt == null` → `InvalidCommentDeleteException("Не вказано час створення коментаря")`;
+3. від `createdAt` минуло понад 24 години → `CommentTooOldException("Коментар створено більше ніж 24 години тому і не може бути видалений")`;
+4. відгук шукається в базі: якщо книги немає → `BookNotFoundException`;
+5. правило 24 годин перевіряється ще раз за часом із бази, бо `createdAt` надсилає клієнт і його можна підробити;
+6. лише після цього `repo.delete(bookId, commentId)`.
+
+Ядро не залежить від Spring і SLF4J (це перевіряє ArchUnit), тому для логування в `CommentService`
+використано `System.Logger` із самої Java. Spring Boot переспрямовує його в загальний лог застосунку.
+
+Правило 24 годин тепер одне для всіх шляхів: і `DELETE /api/books/{id}/comments/{cid}`, і форма на сторінці
+книги відповідають 400 (у ЛР5–ЛР9 тут був 409).
+
+## Обробники винятків
+
+| Виняток | Код | Тіло |
 |---|---|---|
-| admin | password | ADMIN |
-| olena | password | USER |
-| taras | password | USER |
+| `InvalidCommentDeleteException` | 400 | `{"error": "Некоректний ідентифікатор книги або коментаря"}` |
+| `CommentTooOldException` | 400 | `{"error": "Коментар створено більше ніж 24 години тому і не може бути видалений"}` |
+| `InvalidCommentTextException` | 400 | `{"error": "Відгук містить заборонене слово: ..."}` |
+| `BookNotFoundException` | 404 | `{"error": "Книгу з id=99 не знайдено"}` |
 
-Паролі в базі зберігаються лише як хеш BCrypt (`$2a$10$...`, міграція `V3__demo_data.sql`).
-Нові користувачі реєструються на `/register` і отримують роль USER. Обрати собі ADMIN через форму не можна.
+`GlobalApiExceptionHandler` (`@RestControllerAdvice`) пише в лог рядок `POST /comments/delete -> 400 CommentTooOldException: ...`.
+У проєкті вже був `ApiExceptionHandler` із ЛР5 з обробником `Exception`. Spring перебирає `@ControllerAdvice`
+по черзі, тому новий обробник отримав `@Order(HIGHEST_PRECEDENCE + 1)` і перевіряється раніше.
 
-## Правила доступу
+`HtmlExceptionHandler` (`@ControllerAdvice`, +20%) працює лише для сторінок `BooksController` і `UserController`:
 
-| Адреса | Гість | USER | ADMIN |
-|---|---|---|---|
-| `/login`, `/register`, `/403`, стилі | так | так | так |
-| `GET /books`, `/books/{id}`, `/users/**` | вхід | так | так |
-| `POST /comments` (новий відгук) | вхід | так | так |
-| `/books/add`, `/books/{id}/edit`, `/books/{id}/delete` | вхід | 403 | так |
-| видалення відгуку на сторінці книги | вхід | 403 | так |
-| `GET /api/**` | 401 | так | так |
-| `POST /api/books/{id}/comments` | 401 | так | так |
-| `POST /api/books`, `PUT /api/**`, `DELETE /api/**` | 401 | 403 | так |
-| `/h2-console/**` | вхід | 403 | так |
+- `GET /books/999` у браузері → власна сторінка «Сторінку не знайдено» з кодом 404;
+- `GET /books/abc` → сторінка помилки з кодом 400;
+- форма `POST` над книгою, якої вже немає → редирект на `/books` із повідомленням;
+- JSON-клієнт на тих самих адресах отримує, як і раніше, JSON `ApiError`.
 
-Браузер без входу перенаправляється на `/login`. Запити до API (адреса `/api/**` або JSON) отримують 401 без
-перенаправлення, як у Postman. Вошедшому користувачу без прав браузер показує сторінку `/403`, API — код 403.
+Для `GET` сторінка показується без редиректу навмисно: після редиректу браузер отримав би 302 і 200,
+і код 404 загубився б.
 
-Правила задані двічі: у `SecurityConfig` за адресами і анотацією `@PreAuthorize("hasRole('ADMIN')")` на методах
-контролерів. Якщо правило з конфігурації випадково видалити, метод однаково лишиться закритим.
+## Видалення відгуку
 
-## Вхід, вихід, реєстрація
+`POST /comments/delete` з параметрами `bookId`, `commentId`, `createdAt` (ISO-8601, наприклад `2026-12-13T10:15:30Z`).
+Успіх → редирект на `/books/{bookId}`. Видаляти відгуки може лише ADMIN (правило в `SecurityConfig` і `@PreAuthorize`).
+Кнопка «видалити» на сторінці книги є лише в адміністратора і лише в тих відгуків, яким менше 24 годин.
 
-- `GET /login` — власна форма (`auth/login.html`) з полями `username` і `password`. `POST /login` обробляє Spring Security.
-- Після входу — `/books` (або сторінка, яку користувач відкривав до входу); після невдалого входу — `/login?error`.
-- Вихід — кнопка «Вийти» у шапці (`POST /logout` з CSRF-токеном) → `/login?logout`.
-- Реєстрація перевіряє ім'я (3–64 символи: латиниця, цифри, `.`, `_`, `-`), пароль (не менше 6 символів),
-  повтор пароля і зайняте ім'я; помилки показуються біля полів.
-- Для Postman і тестів увімкнено Basic-автентифікацію: заголовок `Authorization: Basic ...` (вкладка Authorization → Basic Auth).
+## AOP
 
-## Інтерфейс
+`spring-boot-starter-aop` у `web/pom.xml`. Spring створює проксі навколо бінів сервісів, і кожен виклик спершу
+проходить крізь аспекти, а код сервісу про них не знає.
 
-- У шапці: ім'я поточного користувача (`sec:authentication="name"`) і «Вийти»; для гостя — «Увійти» і «Реєстрація».
-- «Додати книгу», «Редагувати», «Видалити книгу» і кнопки видалення відгуків бачить лише ADMIN (`sec:authorize`).
-- Автор нового відгуку — поточний користувач («Ви пишете як olena»). Поле «Ваше ім'я» прибрано, і поле `author`
-  у JSON теж не читається: від чужого імені відгук не написати.
+- `CommentServiceLoggingAspect`: `@Around("execution(* sumdu.edu.ua.core.service.CommentService.delete(..))")`
+  пише `Calling CommentService.delete(bookId=1, commentId=1)`, потім `... finished in 33 ms` або
+  `... failed in 0 ms: <повідомлення>` і передає виняток далі.
+- `ServiceTimingAspect` (+20%): `@Around("execution(* sumdu.edu.ua.core.service..*(..))")` пише час кожного методу
+  `CatalogService`, `CommentService` і `UserService`; виклики довші за 500 мс позначаються як `warn`.
 
-## CSRF
+Приклад логу під час перевірки (запуск `java -jar web/target/web.war`):
 
-Форми з `th:action` автоматично отримують приховане поле `_csrf`. POST без токена → 403.
-Без токена приймаються лише запити до `/api/**` і запити з тілом JSON: браузер не надішле JSON на чужий сайт
-без дозволу CORS. Звільняти від CSRF за заголовком `Accept` не можна: його чужа сторінка може виставити сама.
+```
+INFO  CommentServiceLoggingAspect - Calling CommentService.delete(bookId=-1, commentId=0)
+WARN  CommentService - Invalid delete request: bookId=-1, commentId=0
+INFO  ServiceTimingAspect - CommentService.delete took 0 ms
+WARN  CommentServiceLoggingAspect - CommentService.delete(bookId=-1, commentId=0) failed in 0 ms: Некоректний ідентифікатор книги або коментаря
+INFO  GlobalApiExceptionHandler - POST /comments/delete -> 400 InvalidCommentDeleteException: Некоректний ідентифікатор книги або коментаря
+INFO  CommentServiceLoggingAspect - Calling CommentService.delete(bookId=1, commentId=1)
+INFO  ServiceTimingAspect - CommentService.delete took 33 ms
+INFO  CommentServiceLoggingAspect - CommentService.delete(bookId=1, commentId=1) finished in 33 ms
+```
 
 ## Додатково (+20%)
 
-- Сторінка `/403` з поясненням і посиланням на каталог.
-- `@PreAuthorize` (`@EnableMethodSecurity`) на методах додавання, редагування, видалення.
-- Аудит у лог `security.audit`: `LOGIN ok`, `LOGIN failed`, `LOGOUT`, `ACCESS denied` з ім'ям користувача.
-- Підтвердження email: після реєстрації `UserService` створює користувача з `enabled = false` і кодом UUID,
-  порт `VerificationMailPort` (реалізація — `MailService` з ЛР7, шаблон `verify_email.ftl`) надсилає лист
-  з посиланням `/confirm?token=...`. До підтвердження вхід веде на `/login?unconfirmed`.
-  `GET /confirm?token=...` або `?code=...` вмикає користувача і стирає код (`auth/confirm-success`),
-  невідомий чи використаний код — `auth/confirm-error`, статус 400.
-  Без налаштованої пошти (`MAIL_USERNAME`) посилання друкується в лог: `Confirm link: http://localhost:8080/confirm?token=...`.
-
-Сторінка `/404` для браузера буде в ЛР10, де завдання вимагає окремий HTML-обробник помилок (`@ControllerAdvice`).
+- Ще один сервісний метод із перевіркою: `CommentService.checkWords` шукає заборонені слова (`спам`, `spam`, `казино`, `casino`)
+  як цілі слова без урахування регістру і кидає `InvalidCommentTextException`. Форма показує повідомлення на сторінці книги,
+  REST відповідає 400.
+- Аспект часу для всіх методів `core.service`.
+- Окремий `@ControllerAdvice` для HTML: сторінки 404 і помилки, редирект після невдалої форми.
+- Сторінка 404 і для будь-якої невідомої адреси: браузер (`Accept: text/html`) бачить шаблон `error/404`,
+  запити до `/api/` і клієнти без `text/html` отримують JSON, як раніше.
+- Додаткові тести: `AopLoggingTest`, `HtmlErrorPagesTest`, перевірка підробленого `createdAt`, заборонених слів.
 
 ## Запуск
 
@@ -106,17 +122,15 @@ mvn clean install
 mvn -pl web spring-boot:run
 ```
 
-або `java -jar web/target/web.war`, далі http://localhost:8080 → форма входу.
+або `java -jar web/target/web.war`, далі http://localhost:8080, вхід `admin` / `password`.
 
-Перевірка API з консолі:
+Перевірка з консолі (потрібна сесія адміністратора і CSRF-токен, тому простіше через сторінку книги або Postman
+з Basic Auth для REST):
 
 ```
-curl -i http://localhost:8080/api/books                       # 401
-curl -i -u olena:password http://localhost:8080/api/books     # 200
-curl -i -u olena:password -H "Content-Type: application/json" \
-     -d '{"title":"T","author":"A","pubYear":2020}' http://localhost:8080/api/books   # 403
+curl -i -u admin:password -X DELETE http://localhost:8080/api/books/1/comments/2      # 400, старий відгук
 curl -i -u admin:password -H "Content-Type: application/json" \
-     -d '{"title":"T","author":"A","pubYear":2020}' http://localhost:8080/api/books   # 201
+     -d '{"text":"казино тут"}' http://localhost:8080/api/books/1/comments            # 400, заборонене слово
 ```
 
 ## Тести
@@ -125,26 +139,28 @@ curl -i -u admin:password -H "Content-Type: application/json" \
 mvn test
 ```
 
-96 тестів:
+126 тестів:
 
-- core 23: `CatalogServiceTest` (3, редагування і видалення), `UserServiceTest` (8, реєстрація, хешування, лист і підтвердження),
-  `CommentServiceTest` (7), `CoreArchitectureTest` (5)
-- persistence 16: `JpaRepositoriesTest` (11, зокрема облікові дані, реєстрація, код підтвердження, зміна і видалення книги),
-  `PersistenceArchitectureTest` (5)
-- web 57:
-  - `SecurityTest` (16): гість → `/login` і 401; вхід правильним і неправильним паролем; вихід; USER читає, але
-    отримує 403 на додавання, редагування, видалення; сторінка 403; кнопки за ролями; Basic для API;
-    CSRF; реєстрація і повторне ім'я; ADMIN редагує і видаляє книги
-  - `EmailConfirmationTest` (4): лист у GreenMail, посилання з листа, вхід до і після підтвердження,
-    повторне посилання, параметр `code`, зайнятий email
-  - `SpringContextTest` (6), `ThymeleafPagesTest` (12), `MvcEndpointsTest` (6), `UserPagesTest` (5),
-    `MailNotificationTest` (3), `MailFailureTest` (1), `WebArchitectureTest` (4)
+- core 34:
+  - `CommentServiceTest` (6, Mockito): некоректні id і `verifyNoInteractions`, немає `createdAt`, відгук 48 годин,
+    валідні дані і `verify(repo).delete(10, 20)`, підроблений `createdAt`
+  - `CommentServiceRulesTest` (12), `CatalogServiceTest` (3), `UserServiceTest` (8), `CoreArchitectureTest` (5)
+- persistence 16: `JpaRepositoriesTest` (11), `PersistenceArchitectureTest` (5)
+- web 76:
+  - `CommentDeleteExceptionIT` (7): `@MockBean CommentService` кидає винятки → 400/404 і `$.error`;
+    успішне видалення → редирект; USER і запит без CSRF → 403
+  - `AopLoggingTest` (5): біни сервісів є проксі, рядки аспектів у лозі, 400 для заборонених слів через REST
+  - `HtmlErrorPagesTest` (6): сторінки 404 і 400, 404 для невідомої адреси, JSON для API-клієнта, редирект після форми
+  - `EmailConfirmationTest` (4, з лабораторної 9): лист із посиланням, `/confirm`, одноразовий код, унікальна пошта
+  - `SecurityTest` (16), `ThymeleafPagesTest` (13), `MvcEndpointsTest` (6), `SpringContextTest` (6),
+    `UserPagesTest` (5), `MailNotificationTest` (3), `MailFailureTest` (1), `WebArchitectureTest` (4)
+
+Surefire за замовчуванням запускає лише класи `*Test`, `*Tests`, `*TestCase`, тому у `web/pom.xml` додано шаблон `*IT`.
 
 ## Висновки
 
-Spring Security працює як ланцюжок фільтрів перед контролерами: спочатку визначає, хто прийшов
-(форма входу, Basic, сесія), потім перевіряє правила доступу. Паролі зберігаються лише як хеш BCrypt із сіллю,
-тож витік бази не розкриває їх. Ролі перевіряються на сервері (правила і `@PreAuthorize`), а `sec:authorize`
-у шаблонах лише ховає недоступні кнопки. Ядро, як і раніше, не залежить від фреймворків:
-хешування пароля і лист підтвердження приходять через порти `PasswordHasher` і `VerificationMailPort`,
-а `UserDetailsService` живе у веб-модулі.
+Власні винятки ядра відокремлюють бізнес-правила від HTTP: сервіс повідомляє, що саме не так, а глобальні обробники
+перетворюють це на код і однаковий JSON. AOP прибирає з сервісів наскрізні задачі (логування, вимірювання часу):
+вони описані в окремих аспектах і застосовуються до бінів через проксі. Модульні тести на Mockito перевіряють
+сервіс без бази, а `verifyNoInteractions` показує, що некоректний запит навіть не дійшов до сховища.
+Інтеграційний тест із `@MockBean` перевіряє лише веб-шар: що виняток сервісу перетворюється на правильну відповідь.

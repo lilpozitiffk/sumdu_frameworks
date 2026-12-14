@@ -20,12 +20,14 @@ import sumdu.edu.ua.core.domain.Book;
 import sumdu.edu.ua.core.domain.Page;
 import sumdu.edu.ua.core.exception.ValidationException;
 import sumdu.edu.ua.core.service.CatalogService;
+import sumdu.edu.ua.core.service.CommentService;
 import sumdu.edu.ua.web.dto.AddBookForm;
 import sumdu.edu.ua.web.mail.MailService;
 import sumdu.edu.ua.web.service.BookDetails;
 import sumdu.edu.ua.web.service.BookDetailsService;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.Year;
 
 @Controller
@@ -178,6 +180,7 @@ public class BooksController {
         model.addAttribute("book", d.book());
         model.addAttribute("comments", d.comments());
         model.addAttribute("zone", clock.getZone());
+        model.addAttribute("deleteBorder", Instant.now(clock).minus(CommentService.DELETE_WINDOW));
         return "book";
     }
 }
