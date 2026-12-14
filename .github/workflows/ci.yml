@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, predeploy]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build and test
+        run: mvn -B clean verify
+      - uses: actions/upload-artifact@v5
+        with:
+          name: web-jar
+          path: web/target/web.jar
+          retention-days: 7
+
+  promote:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/predeploy'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Push predeploy to deploy
+        run: git push --force origin HEAD:refs/heads/deploy
