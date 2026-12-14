@@ -2,6 +2,7 @@ package sumdu.edu.ua.web.controller;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -14,12 +15,13 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import sumdu.edu.ua.core.domain.Comment;
-import sumdu.edu.ua.core.exception.BusinessRuleException;
 import sumdu.edu.ua.core.exception.ValidationException;
+import sumdu.edu.ua.core.exceptions.InvalidCommentTextException;
 import sumdu.edu.ua.core.service.CommentService;
 import sumdu.edu.ua.web.dto.NewCommentRequest;
 
 import java.security.Principal;
+import java.time.Instant;
 
 @Controller
 @RequestMapping("/comments")
@@ -43,14 +45,12 @@ public class CommentsController {
     }
 
     @PreAuthorize("hasRole('ADMIN')")
-    @PostMapping(params = "_method=delete")
-    public String deleteFromForm(@RequestParam long bookId, @RequestParam long commentId, RedirectAttributes flash) {
-        try {
-            Comment c = comments.delete(bookId, commentId);
-            log.info("Comment deleted id={} bookId={} author='{}'", c.id(), bookId, c.author());
-        } catch (BusinessRuleException e) {
-            flash.addFlashAttribute("error", "error.comment.tooOld");
-        }
+    @PostMapping("/delete")
+    public String delete(@RequestParam long bookId,
+                         @RequestParam long commentId,
+                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant createdAt) {
+        comments.delete(bookId, commentId, createdAt);
+        log.info("Comment deleted id={} bookId={}", commentId, bookId);
         return "redirect:/books/" + bookId;
     }
 
@@ -63,6 +63,8 @@ public class CommentsController {
             add(bookId, principal.getName(), text);
         } catch (ValidationException e) {
             flash.addFlashAttribute("error", "error.comment.required");
+        } catch (InvalidCommentTextException e) {
+            flash.addFlashAttribute("error", "error.comment.forbidden");
         }
         return "redirect:/books/" + bookId;
     }

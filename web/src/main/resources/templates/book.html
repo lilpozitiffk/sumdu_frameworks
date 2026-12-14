@@ -24,10 +24,11 @@
 <div class="comment" th:each="cm : ${comments.items}">
   <b th:text="${cm.author}">Dima</b>
   <span class="muted" th:text="${#temporals.format(cm.createdAt.atZone(zone), 'yyyy-MM-dd HH:mm')}">2025-01-01 12:00</span>
-  <form method="post" th:action="@{/comments}" class="inline" sec:authorize="hasRole('ADMIN')">
+  <form method="post" th:action="@{/comments/delete}" class="inline"
+        sec:authorize="hasRole('ADMIN')" th:if="${cm.createdAt.isAfter(deleteBorder)}">
     <input type="hidden" name="bookId" th:value="${book.id}">
     <input type="hidden" name="commentId" th:value="${cm.id}">
-    <input type="hidden" name="_method" value="delete">
+    <input type="hidden" name="createdAt" th:value="${cm.createdAt}">
     <button th:text="#{comments.delete}">видалити</button>
   </form>
   <br><span th:text="${cm.text}">Текст</span>
