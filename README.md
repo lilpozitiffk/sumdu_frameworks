@@ -1,94 +1,85 @@
-# Лабораторна робота 7. FreeMarker: HTML-листи зі Spring Boot
+# Лабораторна робота 8. Персистентність у Spring Boot: JPA, Hibernate, Flyway
 
-Каталог книг із лабораторної 6. Сторінки, як і раніше, рендерить Thymeleaf, а FreeMarker формує HTML-лист,
-який надсилається після додавання книги через форму. Модулі `core` і `persistence` не змінювалися.
+Каталог книг із лабораторної 7. Шар даних переведено з JDBC на JPA/Hibernate через Spring Data,
+схему бази веде Flyway, з'явилися користувачі та сторінка коментарів користувача.
+Сервіси ядра й контролери каталогу не змінилися: вони працюють через ті самі порти.
 
 ## Середовище
 
 - JDK 21 (перевірено на Temurin 21.0.13), Maven 3.9+
-- Spring Boot 3.3.4, вбудований Tomcat 10.1
-- Thymeleaf 3.1 (сторінки), FreeMarker 2.3.33 (листи), Spring Mail (Jakarta Mail / Angus Mail)
-- H2 2.2.224
-- JUnit 5, AssertJ, MockMvc, GreenMail 2.1 (поштовий сервер у пам'яті для тестів), ArchUnit 1.3.0
+- Spring Boot 3.3.4, Spring Data JPA 3.3, Hibernate ORM 6.5.3, Flyway 10.10, H2 2.2.224
+- Thymeleaf 3.1 (сторінки), FreeMarker 2.3.33 (листи)
+- JUnit 5, AssertJ, MockMvc, `@DataJpaTest`, GreenMail 2.1, ArchUnit 1.3.0
 
 ## Структура
 
 ```
-web/src/main/java/sumdu/edu/ua/web/
-  config/EmailFreemarkerConfig     бін freemarkerEmailConfig: шаблони листів з classpath:/mail-templates/
-  mail/EmailTemplateProcessor      шаблон .ftl + модель → HTML-рядок
-  mail/MailService                 модель листа, рендеринг, відправка через JavaMailSender
-  controller/BooksController       POST /books/add зберігає книгу й надсилає лист
-web/src/main/resources/
-  templates/                       сторінки Thymeleaf (без змін з ЛР6)
-  mail-templates/new_book.ftl      лист про нову книгу
-  mail-templates/layout/header.ftl шапка листа з логотипом
-  mail-templates/layout/footer.ftl підвал «BookApp © рік»
+core/   domain/User, domain/UserComment       користувач і рядок сторінки "коментарі користувача"
+        port/UserRepositoryPort               порт користувачів
+        service/UserService                   список, один користувач, його коментарі
+persistence/src/main/java/sumdu/edu/ua/persistence/jpa/
+  entity/BookEntity, UserEntity, CommentEntity   сутності JPA і зв'язки
+  repository/BookRepository, UserRepository, CommentRepository   репозиторії Spring Data
+  adapter/JpaCatalogRepositoryAdapter, JpaCommentRepositoryAdapter, JpaUserRepositoryAdapter   реалізації портів
+  JpaConfig                                     @EntityScan і @EnableJpaRepositories
+persistence/src/main/resources/db/migration/
+  V1__init.sql        книги й коментарі, FK fk_book ... on delete cascade
+  V2__users.sql       користувачі, comments.user_id, FK fk_comment_user ... on delete set null
+  V3__demo_data.sql   12 книг, користувачі admin, olena, taras, три коментарі
+web/   controller/UserController   GET /users, GET /users/{id}/comments
+       templates/users.html, templates/user-comments.html
 ```
 
-## Налаштування пошти (Gmail SMTP)
+## Роль JPA, Hibernate та ORM
 
-1. Увімкнути двоетапну перевірку в обліковому записі Google («Безпека» → «Двоетапна перевірка»).
-2. Створити пароль застосунку (16 символів): https://myaccount.google.com/apppasswords
-3. Передати логін і пароль через змінні середовища (у файл їх не записуємо, щоб пароль не потрапив у git):
+ORM (object-relational mapping) відображає рядки таблиць на об'єкти. JPA — специфікація цього відображення
+(анотації `jakarta.persistence`, `EntityManager`), Hibernate — її реалізація, яка будує SQL.
+Spring Data JPA додає репозиторії-інтерфейси: реалізацію `BookRepository` Spring створює під час запуску,
+а запити будує з назв методів (`findByTitleContainingIgnoreCaseOrAuthorContainingIgnoreCase`) або з `@Query`.
 
-```
-set MAIL_USERNAME=your.name@gmail.com
-set MAIL_PASSWORD=abcdabcdabcdabcd
-mvn -pl web spring-boot:run
-```
+## Сутності, зв'язки, репозиторії
 
-У PowerShell: `$env:MAIL_USERNAME="..."`. В IntelliJ: Run → Edit Configurations → Environment variables.
-За замовчуванням лист приходить на ту саму адресу (`MAIL_TO` змінює отримувача).
-Без `MAIL_USERNAME` застосунок працює, але листи не надсилає (на сторінці: «Пошту не налаштовано»).
+| Сутність | Таблиця | Зв'язки |
+|---|---|---|
+| `BookEntity` | `books` | `@OneToMany(mappedBy = "book", cascade = ALL, orphanRemoval = true, fetch = LAZY)` |
+| `UserEntity` | `users` | `@OneToMany(mappedBy = "user", fetch = LAZY)` без каскаду |
+| `CommentEntity` | `comments` | `@ManyToOne(fetch = LAZY) book`, `@ManyToOne(fetch = LAZY) user` |
 
-Якщо SMTP Gmail заблоковано (як у середовищі комплексної роботи), підійде Mailtrap або інший сервіс:
-`MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` з його налаштувань.
+Зв'язки двосторонні. Власник зв'язку — `CommentEntity`: у таблиці `comments` лежать зовнішні ключі `book_id` і `user_id`.
+Сутності живуть лише в модулі `persistence`. Ядро отримує незмінні record (`Book`, `Comment`, `User`, `UserComment`),
+тому не залежить від JPA (це перевіряє ArchUnit).
+
+Репозиторії:
+- `BookRepository` — пошук за назвою або автором із пагінацією;
+- `UserRepository` — `findByUsernameIgnoreCase`;
+- `CommentRepository` — `findByUserIdOrderByCreatedAtDescIdDesc` (з `@EntityGraph`, щоб книга читалася тим самим запитом),
+  `findByAuthorIgnoreCaseOrderByCreatedAtDesc`, `findByIdAndBookId`, JPQL-запит `search` з необов'язковими фільтрами.
+
+Транзакції: `@Transactional(readOnly = true)` на класах адаптерів, `@Transactional` на методах запису.
+Ядро не залежить від Spring, тому анотації стоять в адаптерах, а не в сервісах.
+
+## Flyway і схема бази
 
 ```properties
-spring.mail.host=${MAIL_HOST:smtp.gmail.com}
-spring.mail.port=${MAIL_PORT:587}
-spring.mail.username=${MAIL_USERNAME:}
-spring.mail.password=${MAIL_PASSWORD:}
-spring.mail.properties.mail.smtp.auth=true
-spring.mail.properties.mail.smtp.starttls.enable=true
-spring.mail.default-encoding=UTF-8
-spring.freemarker.template-loader-path=classpath:/templates/
-spring.freemarker.charset=UTF-8
+spring.datasource.url=jdbc:h2:file:./data/bookapp;AUTO_SERVER=TRUE
+spring.jpa.hibernate.ddl-auto=none
+spring.jpa.show-sql=true
+spring.jpa.properties.hibernate.format_sql=true
+spring.jpa.open-in-view=false
+spring.flyway.enabled=true
+spring.flyway.locations=classpath:db/migration
+spring.h2.console.enabled=true
 ```
 
-## FreeMarker і його роль у Spring MVC
+Hibernate таблиці не створює (`ddl-auto=none`), схема — тільки з міграцій. Flyway виконує кожен файл один раз
+і записує це в `flyway_schema_history`. Зміна схеми — новий файл `V4__...sql`, старі файли не редагуються.
+Стара база `./data/library` з ЛР2–7 створена без Flyway, тому використано новий файл `bookapp`.
 
-FreeMarker — шаблонізатор загального призначення: шаблон `.ftl` + модель (`Map`) → текст. У Spring MVC він може
-рендерити сторінки (`FreeMarkerViewResolver`, файли `.ftlh`), але тут сторінки залишилися на Thymeleaf,
-а FreeMarker використано окремо, без HTTP-запиту, щоб отримати HTML листа.
+## Новий інтерфейс
 
-| Конструкція | Призначення | У `new_book.ftl` |
-|---|---|---|
-| `${name}` | вивести значення | `${title?html}`, `${author?html}` |
-| `<#if>` | умова | `<#if year?number < 2000>` — «Раритетне видання!» |
-| `<#list>` | цикл | `<#list comments as c>` |
-| `<#include>` | вставити інший шаблон | `<#include "layout/header.ftl">` |
-| `x??` | змінна існує і не null | `<#if comments??>` |
-| built-ins | перетворення | `?number`, `?string("yyyy-MM-dd HH:mm")`, `?html` |
-
-## Як надсилається лист
-
-1. `BooksController.add` зберігає книгу через `CatalogService`.
-2. `MailService.sendNewBookEmail(book)` збирає модель: `title`, `author`, `year`, `added`, `link`.
-3. `EmailTemplateProcessor.process("new_book.ftl", model)` бере шаблон з біна `freemarkerEmailConfig` і повертає HTML.
-4. `MimeMessageHelper(message, MULTIPART_MODE_MIXED_RELATED, "UTF-8")`: отримувач, тема «Нова книга в каталозі», HTML.
-5. `JavaMailSender.send` — у лозі `Email sent to ... with subject 'Нова книга в каталозі'`.
-6. Якщо SMTP недоступний або пароль неправильний, книга все одно збережена: у лозі `Email sending failed`,
-   на сторінці каталогу повідомлення «лист не надіслано».
-
-## Додаткові елементи листа (+20%)
-
-- логотип за абсолютним посиланням `raw.githubusercontent.com` (картинку з `localhost` отримувач не побачить);
-- підвал «BookApp © рік»;
-- умовний блок «Раритетне видання!» для книг, виданих до 2000 року;
-- дата додавання у форматі `yyyy-MM-dd HH:mm`;
-- панель з фоном, рамкою й відступами; усі стилі inline, бо поштові клієнти ігнорують `<style>` і зовнішній CSS.
+- «Користувачі» в меню → `/users`: ім'я, роль, посилання на коментарі.
+- `/users/{id}/comments`: дата, текст і назва книги з посиланням на `/books/{id}`. Невідомий користувач → 404.
+- Коментар, залишений через форму під ім'ям наявного користувача (без урахування регістру), прив'язується до нього.
 
 ## Запуск
 
@@ -97,17 +88,11 @@ mvn clean install
 mvn -pl web spring-boot:run
 ```
 
-або `java -jar web/target/web.war`. Перевірка: http://localhost:8080/books/add → додати книгу → лист у скриньці.
+або `java -jar web/target/web.war`.
 
-## FreeMarker і Thymeleaf
-
-| | Thymeleaf | FreeMarker |
-|---|---|---|
-| Шаблон | HTML з атрибутами `th:*`, відкривається в браузері | текст з директивами `<#...>` і `${...}` |
-| Призначення | сторінки Spring MVC | будь-який текст: листи, конфіги, звіти, код |
-| Без веб-запиту | можливо, але незручно | природно: `template.process(model, writer)` |
-| Екранування | `th:text` завжди | у `.ftlh` автоматично, у `.ftl` через `?html` |
-| Інтеграція зі Spring | форми, `#fields`, i18n | макроси `spring.ftl`, слабша підтримка форм |
+- http://localhost:8080/books — каталог
+- http://localhost:8080/users/2/comments — коментарі olena
+- http://localhost:8080/h2-console — JDBC URL `jdbc:h2:file:./data/bookapp;AUTO_SERVER=TRUE`, користувач `sa`, без пароля
 
 ## Тести
 
@@ -115,17 +100,21 @@ mvn -pl web spring-boot:run
 mvn test
 ```
 
-45 тестів:
+63 тести:
 
-- core 11, persistence 5 — без змін
-- web 29:
-  - `MailNotificationTest` (3): GreenMail на `localhost:3025`; книга 1840 року → лист з темою, HTML, логотипом,
-    підвалом, датою і блоком «Раритетне видання!»; книга 2021 року — без цього блоку; HTML з форми екранується
-  - `MailFailureTest` (1): SMTP недоступний → книга збережена, повідомлення «лист не надіслано»
-  - `ThymeleafPagesTest` (12), `MvcEndpointsTest` (5), `SpringContextTest` (4), `WebArchitectureTest` (4) — з ЛР6
+- core 15: `CommentServiceTest` (7), `UserServiceTest` (3), `CoreArchitectureTest` (5, нове правило «ядро без JPA»)
+- persistence 13:
+  - `JpaRepositoriesTest` (8, `@DataJpaTest`): застосовано 3 міграції; пошук, сортування, пагінація;
+    id нової книги з бази; фільтри коментарів; прив'язка коментаря до користувача; `on delete set null`; каскадне видалення
+  - `PersistenceArchitectureTest` (5): репозиторії — інтерфейси Spring Data, адаптери реалізують порти,
+    сутності тільки в `persistence`, немає `java.sql`, немає залежності від web
+- web 35: `UserPagesTest` (5), `SpringContextTest` (5, у тому числі міграції Flyway при старті),
+  `ThymeleafPagesTest` (12), `MvcEndpointsTest` (5), `MailNotificationTest` (3), `MailFailureTest` (1), `WebArchitectureTest` (4)
 
 ## Висновки
 
-FreeMarker добре підходить для листів: шаблон рендериться без HTTP-запиту, підтримує умови, цикли й підключення
-частин. Spring Boot налаштовує `JavaMailSender` з `spring.mail.*`, тому відправка — кілька рядків з `MimeMessageHelper`.
-Пароль SMTP зберігається поза кодом, у змінних середовища, а помилка пошти не заважає зберегти книгу.
+ORM прибрав ручну роботу з `Connection`, `PreparedStatement` і `ResultSet`: пагінація, сортування, підрахунок і
+пошук задаються сигнатурою методу репозиторію. Ціна — треба розуміти, коли Hibernate виконує запити
+(LAZY, N+1, межі транзакцій). Flyway робить схему версійованою: міграції лежать у git і однаково застосовуються
+на будь-якій машині. Архітектурні правила збереглися: ядро не знає ні про JDBC, ні про JPA,
+а веб працює лише через сервіси ядра.
