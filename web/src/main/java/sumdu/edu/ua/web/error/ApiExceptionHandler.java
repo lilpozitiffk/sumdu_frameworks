@@ -3,6 +3,7 @@ package sumdu.edu.ua.web.error;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import sumdu.edu.ua.core.exception.BusinessRuleException;
 import sumdu.edu.ua.core.exception.NotFoundException;
@@ -70,8 +72,18 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<ApiError> noRoute(NoResourceFoundException e, HttpServletRequest req) {
-        return error(HttpStatus.NOT_FOUND, "no route for " + req.getMethod() + " " + req.getRequestURI(), req);
+    public Object noRoute(NoResourceFoundException e, HttpServletRequest req) {
+        String message = "no route for " + req.getMethod() + " " + req.getRequestURI();
+        if (wantsPage(req)) {
+            log.warn("{} {} -> 404 {}", req.getMethod(), req.getRequestURI(), message);
+            ModelAndView mv = new ModelAndView("error/404");
+            mv.setStatus(HttpStatus.NOT_FOUND);
+            mv.addObject("status", 404);
+            mv.addObject("messageKey", "error.notFound");
+            mv.addObject("path", req.getRequestURI());
+            return mv;
+        }
+        return error(HttpStatus.NOT_FOUND, message, req);
     }
 
     @ExceptionHandler({AccessDeniedException.class, AuthenticationException.class})
@@ -85,6 +97,12 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).contentType(MediaType.APPLICATION_JSON)
                 .body(new ApiError(500, HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(), "internal error",
                         req.getRequestURI(), Instant.now()));
+    }
+
+    private static boolean wantsPage(HttpServletRequest req) {
+        String accept = req.getHeader(HttpHeaders.ACCEPT);
+        return accept != null && accept.contains("text/html")
+                && !req.getRequestURI().startsWith(req.getContextPath() + "/api/");
     }
 
     private ResponseEntity<ApiError> error(HttpStatus status, String message, HttpServletRequest req) {

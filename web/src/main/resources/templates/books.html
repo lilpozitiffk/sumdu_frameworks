@@ -9,6 +9,7 @@
 
 <h1 th:text="#{books.title}">Каталог книг</h1>
 
+<p class="error" th:if="${error}" th:text="#{__${error}__}"></p>
 <p th:if="${mailStatus}" th:class="${mailStatus == 'mail.failed'} ? 'error' : 'muted'" th:text="#{__${mailStatus}__}"></p>
 
 <form method="get" th:action="@{/books}">

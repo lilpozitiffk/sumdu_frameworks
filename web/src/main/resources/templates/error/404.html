@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments/header :: head(#{notFound.title})}">
+  <meta charset="UTF-8">
+  <title>Сторінку не знайдено</title>
+</head>
+<body>
+<header th:replace="~{fragments/header :: header}"></header>
+
+<h1 th:text="#{notFound.title}">Сторінку не знайдено</h1>
+<p th:with="key=${messageKey ?: 'error.notFound'}" th:text="#{__${key}__}">Такої сторінки або книги немає</p>
+<p class="muted" th:text="${path}">/books/999</p>
+<p><a th:href="@{/books}" th:text="#{errorPage.back}">До каталогу</a></p>
+
+<footer th:replace="~{fragments/header :: footer}"></footer>
+</body>
+</html>

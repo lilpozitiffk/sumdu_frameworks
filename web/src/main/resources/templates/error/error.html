@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<head th:replace="~{fragments/header :: head(#{errorPage.title})}">
+  <meta charset="UTF-8">
+  <title>Помилка</title>
+</head>
+<body>
+<header th:replace="~{fragments/header :: header}"></header>
+
+<h1 th:text="#{errorPage.title}">Помилка</h1>
+<p th:with="key=${messageKey ?: 'error.badRequest'}" th:text="#{__${key}__}">Некоректний запит</p>
+<p class="muted" th:text="#{errorPage.code(${status})}">Код помилки: 400</p>
+<p class="muted" th:text="${path}">/books/abc</p>
+<p><a th:href="@{/books}" th:text="#{errorPage.back}">До каталогу</a></p>
+
+<footer th:replace="~{fragments/header :: footer}"></footer>
+</body>
+</html>
